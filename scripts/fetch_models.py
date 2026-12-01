@@ -19,12 +19,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# opencv_zoo stores models in Git LFS, served from media.githubusercontent.com.
+_OPENCV_ZOO = ("https://media.githubusercontent.com/media/opencv/opencv_zoo/"
+               "48b10fa505aeb51fbd127fc60a5c660040e823b7/models")
+
 MODELS = [
     {
         "path": "ml/models/tessdata/mrz.traineddata",
         "url": "https://raw.githubusercontent.com/DoubangoTelecom/tesseractMRZ/"
                "1e7adfecda5f3c9ae1fb12cf6b4b8c3958c63e46/tessdata_best/mrz.traineddata",
         "sha256": "e44f5b7a6bdd3f382ef3bfa84ee0057f5897946a84a094c26910e0a124f3a9bd",
+    },
+    {
+        "path": "ml/models/face/face_detection_yunet_2023mar.onnx",
+        "url": f"{_OPENCV_ZOO}/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+        "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    },
+    {
+        "path": "ml/models/face/face_recognition_sface_2021dec.onnx",
+        "url": f"{_OPENCV_ZOO}/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+        "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
     },
 ]
 

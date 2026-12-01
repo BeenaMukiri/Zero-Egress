@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # <repo>/ml/models/tessdata (this file is <repo>/backend/app/core/config.py)
-DEFAULT_TESSDATA_DIR = Path(__file__).resolve().parents[3] / "ml" / "models" / "tessdata"
+_MODELS_DIR = Path(__file__).resolve().parents[3] / "ml" / "models"
+DEFAULT_TESSDATA_DIR = _MODELS_DIR / "tessdata"
+DEFAULT_FACE_MODEL_DIR = _MODELS_DIR / "face"
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -31,6 +33,11 @@ class Settings:
     min_age: int = 18
     # Accept ICAO specimen documents (fictional "UTO" state). Demos/tests only.
     allow_specimen_documents: bool = False
+    # Face match: folder with the YuNet and SFace models. See ml/MODELS.md.
+    face_model_dir: Path = DEFAULT_FACE_MODEL_DIR
+    # Cosine similarity: >= match -> match, < review -> no match, between -> review.
+    face_match_threshold: float = 0.45
+    face_review_threshold: float = 0.363
 
 
 def get_settings() -> Settings:
@@ -41,4 +48,7 @@ def get_settings() -> Settings:
         tessdata_dir=Path(os.getenv("TESSDATA_DIR") or DEFAULT_TESSDATA_DIR),
         min_age=int(os.getenv("KYC_MIN_AGE", "18")),
         allow_specimen_documents=_env_bool("KYC_ALLOW_SPECIMEN", False),
+        face_model_dir=Path(os.getenv("FACE_MODEL_DIR") or DEFAULT_FACE_MODEL_DIR),
+        face_match_threshold=float(os.getenv("FACE_MATCH_THRESHOLD", "0.45")),
+        face_review_threshold=float(os.getenv("FACE_REVIEW_THRESHOLD", "0.363")),
     )

@@ -41,7 +41,21 @@ Each stage is its own module under `backend/app/services/` with a small interfac
 
 Build order: **OCR → document verification → face match → liveness.** Get one stage working end to end before starting the next.
 
-Status: OCR (MRZ) and document verification are built; `POST /verify/document` runs both.
+Status: OCR (MRZ), document verification and face match are built. `POST /verify/document` checks the document, `POST /verify/face` compares faces, `POST /verify/kyc` does both and returns the most severe decision. Liveness is next.
+
+### Face match
+
+YuNet finds the face on the ID (largest face, since many cards also print a small "ghost" portrait) and in the selfie (exactly one face required). SFace turns each into a 128-number embedding; cosine similarity decides:
+
+| Similarity | Status | Decision |
+|---|---|---|
+| ≥ 0.45 (`FACE_MATCH_THRESHOLD`) | `match` | approved |
+| 0.363 – 0.45 | `uncertain` | review |
+| < 0.363 (`FACE_REVIEW_THRESHOLD`) | `no_match` | rejected |
+
+0.363 is OpenCV's published SFace threshold, measured on the LFW benchmark of web photos. ID-vs-selfie pairs are harder (small printed photos, taken years earlier), so **both thresholds must be calibrated on real pairs** before production use. Face match alone does not prove the selfie is a live person: that's the liveness stage.
+
+**Biometric data:** face images and embeddings are processed in memory only and are not logged or stored. Storing them needs an explicit retention and consent decision (section 6).
 
 ### Document decision
 

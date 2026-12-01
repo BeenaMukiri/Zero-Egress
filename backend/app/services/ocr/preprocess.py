@@ -14,12 +14,12 @@ class InvalidImageError(ValueError):
     """The uploaded bytes are not a usable image."""
 
 
-def decode_image(data: bytes) -> np.ndarray:
-    """Decode image bytes (JPEG, PNG, ...) into a grayscale array."""
+def decode_image(data: bytes, *, color: bool = False) -> np.ndarray:
+    """Decode image bytes (JPEG, PNG, ...) into a grayscale array, or BGR if ``color``."""
     if not data:
         raise InvalidImageError("Empty image")
     buf = np.frombuffer(data, dtype=np.uint8)
-    image = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+    image = cv2.imdecode(buf, cv2.IMREAD_COLOR if color else cv2.IMREAD_GRAYSCALE)
     if image is None:
         raise InvalidImageError("Could not decode image")
     h, w = image.shape[:2]
