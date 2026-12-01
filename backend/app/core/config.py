@@ -27,6 +27,10 @@ class Settings:
     max_upload_bytes: int = 10_000_000
     # Folder with extra Tesseract models (mrz.traineddata). See ml/MODELS.md.
     tessdata_dir: Path = DEFAULT_TESSDATA_DIR
+    # Verification policy
+    min_age: int = 18
+    # Accept ICAO specimen documents (fictional "UTO" state). Demos/tests only.
+    allow_specimen_documents: bool = False
 
 
 def get_settings() -> Settings:
@@ -35,4 +39,6 @@ def get_settings() -> Settings:
         tesseract_cmd=os.getenv("TESSERACT_CMD") or None,
         max_upload_bytes=int(os.getenv("MAX_UPLOAD_BYTES", "10000000")),
         tessdata_dir=Path(os.getenv("TESSDATA_DIR") or DEFAULT_TESSDATA_DIR),
+        min_age=int(os.getenv("KYC_MIN_AGE", "18")),
+        allow_specimen_documents=_env_bool("KYC_ALLOW_SPECIMEN", False),
     )

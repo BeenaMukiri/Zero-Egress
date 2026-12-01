@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+import numpy as np
+
 from app.models.document import DocumentOCRResult, MRZFields, OCRStatus
 from app.services.ocr import preprocess
 from app.services.ocr.engine import MRZ_CHARSET, OCREngine, OCREngineUnavailable
@@ -39,8 +41,11 @@ class OCRService:
         Raises ``preprocess.InvalidImageError`` for unreadable images and
         ``OCREngineUnavailable`` if none of the engines is installed.
         """
+        return self.extract_from_image(preprocess.decode_image(image_bytes), today=today)
+
+    def extract_from_image(self, image: np.ndarray, *, today: date | None = None) -> DocumentOCRResult:
+        """Same as ``extract_document`` for an already decoded grayscale image."""
         today = today or date.today()
-        image = preprocess.decode_image(image_bytes)
         candidates = preprocess.mrz_candidates(image)
 
         readings: list[_Reading] = []

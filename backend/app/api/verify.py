@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
-from app.models.document import DocumentOCRResult
+from app.models.verification import DocumentVerificationResult
+from app.services.document_verification.rules import Policy
+from app.services.document_verification.service import DocumentVerificationService
 from app.services.ocr.engine import OCREngineUnavailable, TesseractEngine
 from app.services.ocr.preprocess import InvalidImageError
 from app.services.ocr.service import OCRService
@@ -30,12 +32,24 @@ def get_ocr_service() -> OCRService:
     )
 
 
-@router.post("/document", response_model=DocumentOCRResult)
+def get_verification_service(
+    ocr: OCRService = Depends(get_ocr_service),
+) -> DocumentVerificationService:
+    settings = get_settings()
+    policy = Policy(min_age=settings.min_age, allow_specimen=settings.allow_specimen_documents)
+    return DocumentVerificationService(ocr, policy)
+
+
+@router.post("/document", response_model=DocumentVerificationResult)
 async def verify_document(
     file: UploadFile,
-    service: OCRService = Depends(get_ocr_service),
-) -> DocumentOCRResult:
-    """Read and check the MRZ of an uploaded passport or ID card image."""
+    service: DocumentVerificationService = Depends(get_verification_service),
+) -> DocumentVerificationResult:
+    """Check an uploaded passport or ID card image.
+
+    Returns a decision (approved / review / retake / rejected), the reasons
+    for it, image quality measurements and the data read from the MRZ.
+    """
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Upload a JPEG, PNG, WebP, BMP or TIFF image")
 
@@ -46,7 +60,7 @@ async def verify_document(
 
     try:
         # OCR is CPU-bound; run it off the event loop so other requests aren't blocked.
-        return await run_in_threadpool(service.extract_document, data)
+        return await run_in_threadpool(service.verify, data)
     except InvalidImageError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except OCREngineUnavailable as exc:

@@ -41,6 +41,21 @@ Each stage is its own module under `backend/app/services/` with a small interfac
 
 Build order: **OCR → document verification → face match → liveness.** Get one stage working end to end before starting the next.
 
+Status: OCR (MRZ) and document verification are built; `POST /verify/document` runs both.
+
+### Document decision
+
+| Decision | When |
+|---|---|
+| `rejected` | Checked MRZ data breaks a rule: expired, under minimum age (`KYC_MIN_AGE`, default 18), birth date in the future, expiry before birth, document type not accepted |
+| `retake` | The photo can't be trusted: MRZ not found, check digits failed, too blurry, strong glare, too dark, too small |
+| `review` | Nothing clearly wrong but a person should look: MRZ needed corrections, unknown country code (not covered by check digits, so may be a misread), age over 120, expiry more than 11 years away |
+| `approved` | None of the above |
+
+Most severe wins, in the order above. Business rules only run on MRZ data whose check digits passed, so tampered or misread data leads to `retake`, never to a confident `rejected` or `approved`. Repeated `retake` on good photos can indicate tampering; escalating that is the caller's job.
+
+Quality thresholds (blur, glare) were calibrated on generated images and need re-tuning on real photos.
+
 ## 4. Components
 
 | Folder | Responsibility |
