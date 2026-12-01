@@ -9,6 +9,21 @@ A Know-Your-Customer (KYC) verification system where customer data **never leave
 - **Encrypted at rest**: stored identity data is encrypted.
 - **Auditable**: every verification step is logged locally.
 
+See [docs/architecture.md](docs/architecture.md) for the design and open decisions.
+
+## Getting started (backend)
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+python -m pytest
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Then open http://127.0.0.1:8000/health. The app blocks its own outbound network access at startup (`app/core/egress_guard.py`), and every test runs with that guard on.
+
 ## Project structure
 
 ```
