@@ -93,12 +93,54 @@ def test_mrz_found_among_other_text():
     assert parse_mrz(text, today=TODAY).valid
 
 
-def test_lines_one_char_short_are_padded():
+def test_short_names_line_still_found_and_parsed():
     l1, l2 = TD3.splitlines()
-    found = find_mrz_lines(l1[:-1] + "\n" + l2)
-    assert found is not None
-    fmt, lines = found
-    assert fmt == "TD3" and len(lines[0]) == 44
+    found = find_mrz_lines(l1[:-4] + "\n" + l2)  # OCR dropped trailing fillers
+    assert found is not None and found[0] == "TD3"
+    mrz = parse_mrz(l1[:-4] + "\n" + l2, today=TODAY)
+    assert mrz.valid and mrz.repairs == 0
+
+
+# --- Repairs for real Tesseract misreads (seen on generated test images) ---
+
+def test_filler_noise_after_given_names_dropped():
+    # Tesseract read the trailing "<<<<" fillers as "KK<6KEKKKK..."
+    l2 = TD3.splitlines()[1]
+    mrz = parse_mrz("P<UTOERIKSSON<<ANNA<MARIA<<<<KK<6KEKKKKKKKKK\n" + l2, today=TODAY)
+    assert mrz.given_names == "ANNA MARIA"
+
+
+def test_extra_character_in_data_line_repaired():
+    # Tesseract inserted an "I": "F1204159" read as "F1I204159".
+    l1, l2 = TD3.splitlines()
+    noisy = l2.replace("F1204159", "F1I204159")
+    mrz = parse_mrz(l1 + "\n" + noisy, today=TODAY)
+    assert mrz.valid
+    assert mrz.expiry_date == date(2012, 4, 15)
+    assert mrz.repairs == 1
+
+
+def test_dropped_filler_in_data_line_repaired():
+    l1, l2 = TD3.splitlines()
+    noisy = l2.replace("B<<<<<1", "B<<<<1")  # one filler lost from the optional field
+    mrz = parse_mrz(l1 + "\n" + noisy, today=TODAY)
+    assert mrz.valid and mrz.repairs == 1
+
+
+def test_td1_lone_filler_noise_and_insertion_repaired():
+    # Both seen on a real Tesseract read of the TD1 specimen.
+    l1, l2, l3 = TD1.splitlines()
+    noisy = "\n".join([l1[:21] + "K" + l1[22:], l2.replace("F1204159", "F1I204159"), l3])
+    mrz = parse_mrz(noisy, today=TODAY)
+    assert mrz.valid, mrz.checks
+    assert mrz.document_number == "D23145890"
+    assert mrz.repairs == 2
+
+
+def test_tampering_is_not_repaired_away():
+    # A changed digit keeps the line length, so no repair can make it pass.
+    mrz = parse_mrz(TD3.replace("7408122F", "7508122F"), today=TODAY)
+    assert not mrz.valid
 
 
 def test_no_mrz_raises():

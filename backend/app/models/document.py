@@ -28,6 +28,11 @@ class MRZFields(BaseModel):
     optional_data: str
     checks: dict[str, bool] = Field(description="Result of each ICAO check digit")
     valid: bool
+    repairs: int = Field(
+        default=0,
+        description="Characters corrected to make the check digits pass. Non-zero means "
+        "the image was hard to read; consider manual review.",
+    )
 
 
 class DocumentOCRResult(BaseModel):

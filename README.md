@@ -29,7 +29,8 @@ Then open http://127.0.0.1:8000/health. The app blocks its own outbound network 
 `POST /verify/document` reads the MRZ (the `<<<` lines) from a passport or ID card image. It uses the local **Tesseract** binary, which `pip` does not install:
 
 1. Install Tesseract for Windows (the UB Mannheim build is the usual one).
-2. If it isn't on PATH, set `TESSERACT_CMD`, e.g. `$env:TESSERACT_CMD = "C:\Program Files\Tesseract-OCR\tesseract.exe"`.
+   With winget: `winget install --id UB-Mannheim.TesseractOCR --exact`
+2. It is found automatically on PATH or in `C:\Program Files\Tesseract-OCR\`. Anywhere else, set `TESSERACT_CMD` to the full path of `tesseract.exe`.
 
 Without it the endpoint returns `503`. The tests don't need it: they use a fake engine.
 

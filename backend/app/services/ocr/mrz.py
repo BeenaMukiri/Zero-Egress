@@ -17,12 +17,21 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import combinations
 from datetime import date
 
 TD3_LINE_LEN = 44
 TD1_LINE_LEN = 30
-_LINE_LEN_TOLERANCE = 2
+# OCR often drops characters from long "<<<<" runs, so accept somewhat short lines.
+_LINE_SHORT_TOLERANCE = 6
+_LINE_LONG_TOLERANCE = 3
+# Max characters to insert/delete when repairing a data line of the wrong length.
+_MAX_LENGTH_REPAIR = 2
 _MRZ_CHARS = re.compile(r"^[A-Z0-9<]+$")
+# A lone letter between fillers in a data line is almost always a misread "<".
+# (Not X: it is a valid sex code.) Some positions aren't covered by any check
+# digit, so this is applied by default rather than left to the checks to decide.
+_LONE_FILLER_NOISE = re.compile(r"(?<=<)[KCGE](?=<)")
 
 # OCR commonly confuses these characters. Applied only to positions whose
 # expected character class is known (digits vs letters).
@@ -50,14 +59,22 @@ class MRZData:
     optional_data: str
     checks: dict[str, bool] = field(default_factory=dict)
     raw_lines: list[str] = field(default_factory=list)
+    # Number of characters inserted/deleted/replaced to make the check digits
+    # pass. Non-zero means the OCR was imperfect: treat with more caution.
+    repairs: int = 0
+    # Fields not covered by check digits still have a fixed shape (sex is M/F/<,
+    # country codes are letters). Catches shifted lines that pass checks by chance.
+    structure_ok: bool = True
 
     @property
     def valid(self) -> bool:
-        """True when every check digit matches and both dates are real dates."""
+        """True when every check digit matches, both dates are real dates and
+        the unchecked fields have the right shape."""
         return (
             all(self.checks.values())
             and self.date_of_birth is not None
             and self.expiry_date is not None
+            and self.structure_ok
         )
 
 
@@ -105,26 +122,66 @@ def _fit_length(line: str, length: int) -> str:
 def find_mrz_lines(text: str) -> tuple[str, list[str]] | None:
     """Find the MRZ in a block of OCR text.
 
-    Returns ``(format, lines)`` with lines padded/trimmed to the exact length,
-    or ``None`` if no MRZ-shaped block is present. TD3 is preferred over TD1.
+    Returns ``(format, lines)`` with the cleaned lines as read (not yet fixed
+    to the exact length), or ``None`` if no MRZ-shaped block is present.
+    TD3 is preferred over TD1.
     """
     candidates = [clean_line(l) for l in text.splitlines()]
     candidates = [l for l in candidates if l and _MRZ_CHARS.match(l)]
 
     def near(line: str, length: int) -> bool:
-        return abs(len(line) - length) <= _LINE_LEN_TOLERANCE
+        return length - _LINE_SHORT_TOLERANCE <= len(line) <= length + _LINE_LONG_TOLERANCE
 
     for i in range(len(candidates) - 1):
-        a, b = candidates[i], candidates[i + 1]
-        if near(a, TD3_LINE_LEN) and near(b, TD3_LINE_LEN):
-            return "TD3", [_fit_length(a, TD3_LINE_LEN), _fit_length(b, TD3_LINE_LEN)]
+        block = candidates[i : i + 2]
+        if all(near(l, TD3_LINE_LEN) for l in block):
+            return "TD3", block
 
     for i in range(len(candidates) - 2):
         block = candidates[i : i + 3]
         if all(near(l, TD1_LINE_LEN) for l in block):
-            return "TD1", [_fit_length(l, TD1_LINE_LEN) for l in block]
+            return "TD1", block
 
     return None
+
+
+def _line_variants(line: str, length: int, *, denoise: bool = True) -> list[tuple[str, int]]:
+    """Possible corrections of a data line, as ``(line, edits)``, fewest edits first.
+
+    Only used together with check digits, which decide which variant is right.
+    """
+    base, edits = line, 0
+    if denoise:
+        base = _LONE_FILLER_NOISE.sub("<", line)
+        edits = sum(a != b for a, b in zip(line, base))
+
+    variants: list[tuple[str, int]] = [(_fit_length(base, length), edits)]
+    diff = len(base) - length
+    if 0 < diff <= _MAX_LENGTH_REPAIR:
+        # OCR inserted extra characters: try deleting them.
+        for drop in combinations(range(len(base)), diff):
+            v = "".join(c for i, c in enumerate(base) if i not in drop)
+            variants.append((v, edits + diff))
+    elif 0 < -diff <= _MAX_LENGTH_REPAIR:
+        # OCR dropped characters (usually fillers): try inserting "<".
+        for at in combinations(range(len(base) + 1), -diff):
+            chars = list(base)
+            for offset, pos in enumerate(at):
+                chars.insert(pos + offset, "<")
+            variants.append(("".join(chars), edits - diff))
+
+    seen: set[str] = set()
+    unique = []
+    for v, n in variants:
+        if v not in seen:
+            seen.add(v)
+            unique.append((v, n))
+    return unique
+
+
+def _denoise_modes(line: str) -> tuple[bool, ...]:
+    """Try with filler-noise removal first; without it only if it changed anything."""
+    return (True, False) if _LONE_FILLER_NOISE.search(line) else (True,)
 
 
 # --------------------------------------------------------------------------- #
@@ -146,6 +203,9 @@ def _strip_filler(s: str) -> str:
 def _parse_names(field_: str) -> tuple[str, str]:
     field_ = _alpha(field_)
     surname, _, given = field_.partition("<<")
+    # Given names are separated by single "<"; the next "<<" starts the trailing
+    # filler. Cutting there drops OCR noise like "KK<6KEKKK" read from fillers.
+    given = given.split("<<", 1)[0]
     return _strip_filler(surname), re.sub(r"\s+", " ", _strip_filler(given))
 
 
@@ -166,6 +226,21 @@ def _parse_date(yymmdd: str, *, is_birth: bool, today: date) -> date | None:
 
 def _parse_sex(ch: str) -> str:
     return ch if ch in ("M", "F") else "X"
+
+
+_COUNTRY_CODE = re.compile(r"^[A-Z<]{3}$")
+
+
+def _sex_ok(ch: str) -> bool:
+    return ch in ("M", "F", "<")
+
+
+def _country_ok(code: str) -> bool:
+    return bool(_COUNTRY_CODE.match(_alpha(code)))
+
+
+def _structure_ok(doc_type: str, issuer: str, nationality: str, sex: str) -> bool:
+    return doc_type[0].isalpha() and _country_ok(issuer) and _country_ok(nationality) and _sex_ok(sex)
 
 
 # --------------------------------------------------------------------------- #
@@ -209,6 +284,7 @@ def _parse_td3(lines: list[str], today: date) -> MRZData:
             "composite": _check(composite_data, composite_check),
         },
         raw_lines=[l1, l2],
+        structure_ok=_structure_ok(l1[0:2], l1[2:5], l2[10:13], sex),
     )
 
 
@@ -249,14 +325,73 @@ def _parse_td1(lines: list[str], today: date) -> MRZData:
             "composite": _check(composite_data, composite_check),
         },
         raw_lines=[l1, l2, l3],
+        structure_ok=_structure_ok(l1[0:2], l1[2:5], l2[15:18], sex),
     )
 
 
+def rank(mrz: MRZData) -> tuple[bool, int, int]:
+    """Sort key for competing readings: valid first, then more passing checks,
+    then fewer repairs (the smallest correction is the most likely one)."""
+    return (mrz.valid, sum(mrz.checks.values()), -mrz.repairs)
+
+
+def _parse_td3_with_repair(lines: list[str], today: date) -> MRZData:
+    names_line = _fit_length(lines[0], TD3_LINE_LEN)  # no check digits to guide repair
+    best: MRZData | None = None
+    for denoise in _denoise_modes(lines[1]):
+        for data_line, edits in _line_variants(lines[1], TD3_LINE_LEN, denoise=denoise):
+            mrz = _parse_td3([names_line, data_line], today)
+            mrz.repairs = edits
+            if best is None or rank(mrz) > rank(best):
+                best = mrz
+        if best is not None and best.valid:
+            break
+    assert best is not None
+    return best
+
+
+def _parse_td1_with_repair(lines: list[str], today: date) -> MRZData:
+    l1_fit, l2_fit, l3_fit = (_fit_length(l, TD1_LINE_LEN) for l in lines)
+
+    # Narrow each data line down using its own check digits and structure,
+    # then confirm the combination with the composite check.
+    def l1_ok(v: str) -> bool:
+        return _parse_td1([v, l2_fit, l3_fit], today).checks["document_number"] and _country_ok(v[2:5])
+
+    def l2_ok(v: str) -> bool:
+        c = _parse_td1([l1_fit, v, l3_fit], today).checks
+        return c["date_of_birth"] and c["expiry_date"] and _sex_ok(v[7]) and _country_ok(v[15:18])
+
+    def options(line: str, ok) -> list[tuple[str, int]]:
+        for denoise in _denoise_modes(line):
+            found = [(v, n) for v, n in _line_variants(line, TD1_LINE_LEN, denoise=denoise) if ok(v)]
+            if found:
+                return sorted(found, key=lambda o: o[1])[:20]
+        return [(_fit_length(line, TD1_LINE_LEN), 0)]
+
+    best: MRZData | None = None
+    for v1, n1 in options(lines[0], l1_ok):
+        for v2, n2 in options(lines[1], l2_ok):
+            mrz = _parse_td1([v1, v2, l3_fit], today)
+            mrz.repairs = n1 + n2
+            if best is None or rank(mrz) > rank(best):
+                best = mrz
+    assert best is not None
+    return best
+
+
 def parse_mrz(text: str, *, today: date | None = None) -> MRZData:
-    """Find and parse an MRZ in OCR text. Raises ``MRZParseError`` if none is found."""
+    """Find and parse an MRZ in OCR text. Raises ``MRZParseError`` if none is found.
+
+    If the check digits fail on the text as read, small repairs (removing lone
+    filler noise, fixing lines that are 1-2 characters too long/short) are
+    tried, and a repair is only used if it makes the check digits pass.
+    """
     found = find_mrz_lines(text)
     if found is None:
         raise MRZParseError("No MRZ found in text")
     fmt, lines = found
     today = today or date.today()
-    return _parse_td3(lines, today) if fmt == "TD3" else _parse_td1(lines, today)
+    if fmt == "TD3":
+        return _parse_td3_with_repair(lines, today)
+    return _parse_td1_with_repair(lines, today)

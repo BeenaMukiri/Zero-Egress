@@ -6,6 +6,8 @@ remote API does not belong here.
 
 from __future__ import annotations
 
+import os
+import shutil
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -32,6 +34,23 @@ class OCREngine(Protocol):
         ...
 
 
+_WINDOWS_TESSERACT_PATHS = (
+    r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+    r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+)
+
+
+def _find_tesseract() -> str | None:
+    """Find tesseract on PATH, or in its default Windows install folder."""
+    found = shutil.which("tesseract")
+    if found:
+        return found
+    for path in _WINDOWS_TESSERACT_PATHS:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 class TesseractEngine:
     """Tesseract OCR via pytesseract. Runs the local ``tesseract`` binary as a subprocess.
 
@@ -52,8 +71,9 @@ class TesseractEngine:
         except ImportError as exc:
             raise OCREngineUnavailable("pytesseract is not installed") from exc
 
-        if self.tesseract_cmd:
-            pytesseract.pytesseract.tesseract_cmd = self.tesseract_cmd
+        cmd = self.tesseract_cmd or _find_tesseract()
+        if cmd:
+            pytesseract.pytesseract.tesseract_cmd = cmd
 
         # psm 6: treat the image as a single uniform block of text.
         config = "--psm 6"

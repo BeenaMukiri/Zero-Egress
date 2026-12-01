@@ -7,7 +7,7 @@ from datetime import date
 from app.models.document import DocumentOCRResult, MRZFields, OCRStatus
 from app.services.ocr import preprocess
 from app.services.ocr.engine import MRZ_CHARSET, OCREngine
-from app.services.ocr.mrz import MRZData, MRZParseError, parse_mrz
+from app.services.ocr.mrz import MRZData, MRZParseError, parse_mrz, rank
 
 
 class OCRService:
@@ -33,7 +33,7 @@ class OCRService:
             if mrz.valid:
                 best = (mrz, ocr.confidence)
                 break
-            if best is None or sum(mrz.checks.values()) > sum(best[0].checks.values()):
+            if best is None or rank(mrz) > rank(best[0]):
                 best = (mrz, ocr.confidence)
 
         if best is None:
@@ -49,6 +49,9 @@ class OCRService:
         failed = [name for name, ok in mrz.checks.items() if not ok]
         if failed:
             warnings.append(f"Check digit failed for: {', '.join(failed)}")
+        if mrz.repairs:
+            warnings.append(f"MRZ was hard to read; {mrz.repairs} character(s) corrected "
+                            "using the check digits")
         if mrz.date_of_birth is None:
             warnings.append("Date of birth is not a valid date")
         if mrz.expiry_date is None:
@@ -83,4 +86,5 @@ def _to_fields(mrz: MRZData) -> MRZFields:
         optional_data=mrz.optional_data,
         checks=mrz.checks,
         valid=mrz.valid,
+        repairs=mrz.repairs,
     )
