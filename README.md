@@ -24,6 +24,19 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Then open http://127.0.0.1:8000/health. The app blocks its own outbound network access at startup (`app/core/egress_guard.py`), and every test runs with that guard on.
 
+### OCR engine
+
+`POST /verify/document` reads the MRZ (the `<<<` lines) from a passport or ID card image. It uses the local **Tesseract** binary, which `pip` does not install:
+
+1. Install Tesseract for Windows (the UB Mannheim build is the usual one).
+2. If it isn't on PATH, set `TESSERACT_CMD`, e.g. `$env:TESSERACT_CMD = "C:\Program Files\Tesseract-OCR\tesseract.exe"`.
+
+Without it the endpoint returns `503`. The tests don't need it: they use a fake engine.
+
+```powershell
+curl.exe -F "file=@passport.jpg;type=image/jpeg" http://127.0.0.1:8000/verify/document
+```
+
 ## Project structure
 
 ```

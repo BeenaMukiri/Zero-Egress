@@ -5,7 +5,7 @@ Run locally with:  uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import health, verify
 from app.core import egress_guard
 from app.core.config import get_settings
 
@@ -23,6 +23,7 @@ def create_app() -> FastAPI:
         redoc_url=None,
     )
     app.include_router(health.router)
+    app.include_router(verify.router)
     return app
 
 
