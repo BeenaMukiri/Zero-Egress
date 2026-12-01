@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+# <repo>/ml/models/tessdata (this file is <repo>/backend/app/core/config.py)
+DEFAULT_TESSDATA_DIR = Path(__file__).resolve().parents[3] / "ml" / "models" / "tessdata"
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -21,6 +25,8 @@ class Settings:
     # Path to the tesseract binary; None means "find it on PATH".
     tesseract_cmd: str | None = None
     max_upload_bytes: int = 10_000_000
+    # Folder with extra Tesseract models (mrz.traineddata). See ml/MODELS.md.
+    tessdata_dir: Path = DEFAULT_TESSDATA_DIR
 
 
 def get_settings() -> Settings:
@@ -28,4 +34,5 @@ def get_settings() -> Settings:
         enforce_egress_guard=_env_bool("ZERO_EGRESS_ENFORCE", True),
         tesseract_cmd=os.getenv("TESSERACT_CMD") or None,
         max_upload_bytes=int(os.getenv("MAX_UPLOAD_BYTES", "10000000")),
+        tessdata_dir=Path(os.getenv("TESSDATA_DIR") or DEFAULT_TESSDATA_DIR),
     )

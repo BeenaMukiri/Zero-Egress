@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from app.models.document import OCRStatus
-from app.services.ocr.engine import OCRText
+from app.services.ocr.engine import OCREngineUnavailable, OCRText, TesseractEngine
 from app.services.ocr.preprocess import InvalidImageError
 from app.services.ocr.service import OCRService
 from tests.test_mrz import TD3
@@ -86,3 +86,53 @@ def test_no_mrz():
 def test_invalid_images_rejected(data):
     with pytest.raises(InvalidImageError):
         OCRService(FakeEngine(TD3)).extract_document(data, today=TODAY)
+
+
+# --- Multiple engines ---
+
+class UnavailableEngine:
+    name = "missing"
+
+    def read_text(self, image, *, char_whitelist=None):
+        raise OCREngineUnavailable("not installed")
+
+
+L1, L2 = TD3.splitlines()
+# What the MRZ model got wrong on a real test image: one digit (0 -> 9) in the
+# document number. Names and fillers perfect.
+MRZ_MODEL_READ = L1 + "\n" + L2.replace("L898902C3", "L898992C3")
+# What the eng model got: data line right, fillers next to names read as K/C.
+ENG_MODEL_READ = "P<UTOERIKSSONK<<ANNA<MARIAC<<<<KK<6KEKKKKKKKK\n" + L2
+
+
+def test_data_from_engine_that_passes_checks_names_from_first_engine():
+    mrz_model, eng = FakeEngine(MRZ_MODEL_READ), FakeEngine(ENG_MODEL_READ)
+    mrz_model.name, eng.name = "mrz", "eng"
+    result = OCRService(mrz_model, eng).extract_document(png_bytes(), today=TODAY)
+    assert result.status == OCRStatus.ok
+    assert result.mrz.document_number == "L898902C3"  # from eng: passes its check
+    assert result.mrz.surname == "ERIKSSON"  # from the mrz model: no stray K
+    assert result.mrz.given_names == "ANNA MARIA"
+    assert result.ocr_engine == "eng"
+
+
+def test_second_engine_not_run_after_clean_valid_reading():
+    first, second = FakeEngine(TD3), FakeEngine(TD3)
+    OCRService(first, second).extract_document(png_bytes(), today=TODAY)
+    assert first.calls == 1 and second.calls == 0
+
+
+def test_unavailable_engine_skipped():
+    result = OCRService(UnavailableEngine(), FakeEngine(TD3)).extract_document(png_bytes(), today=TODAY)
+    assert result.status == OCRStatus.ok
+
+
+def test_all_engines_unavailable_raises():
+    with pytest.raises(OCREngineUnavailable):
+        OCRService(UnavailableEngine(), UnavailableEngine()).extract_document(png_bytes(), today=TODAY)
+
+
+def test_tesseract_engine_missing_model_file(tmp_path):
+    engine = TesseractEngine(lang="mrz", tessdata_dir=tmp_path)
+    with pytest.raises(OCREngineUnavailable, match="Model file not found"):
+        engine.read_text(np.zeros((100, 100), dtype=np.uint8))

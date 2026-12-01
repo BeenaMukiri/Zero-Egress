@@ -21,7 +21,13 @@ ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/bmp", "
 @lru_cache
 def get_ocr_service() -> OCRService:
     settings = get_settings()
-    return OCRService(TesseractEngine(tesseract_cmd=settings.tesseract_cmd))
+    return OCRService(
+        # MRZ-trained model first: it reads "<" fillers and names far better.
+        # If its model file is missing it's skipped and eng is used alone.
+        TesseractEngine(settings.tesseract_cmd, lang="mrz", tessdata_dir=settings.tessdata_dir),
+        # General English model as a second opinion; the check digits pick the winner.
+        TesseractEngine(settings.tesseract_cmd, lang="eng"),
+    )
 
 
 @router.post("/document", response_model=DocumentOCRResult)

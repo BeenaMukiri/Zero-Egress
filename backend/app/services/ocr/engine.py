@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -55,15 +56,24 @@ class TesseractEngine:
     """Tesseract OCR via pytesseract. Runs the local ``tesseract`` binary as a subprocess.
 
     Needs: ``pip install pytesseract`` and the Tesseract binary installed
-    (on Windows, e.g. ``C:\\Program Files\\Tesseract-OCR\\tesseract.exe``;
+    (on Windows, e.g. ``C:/Program Files/Tesseract-OCR/tesseract.exe``;
     point ``TESSERACT_CMD`` at it if it isn't on PATH).
+
+    ``lang`` picks the trained model; ``tessdata_dir`` is the folder holding
+    ``<lang>.traineddata`` when it isn't one of Tesseract's bundled models
+    (e.g. the MRZ model in ``ml/models/tessdata``).
     """
 
-    name = "tesseract"
-
-    def __init__(self, tesseract_cmd: str | None = None, lang: str = "eng") -> None:
+    def __init__(
+        self,
+        tesseract_cmd: str | None = None,
+        lang: str = "eng",
+        tessdata_dir: str | os.PathLike[str] | None = None,
+    ) -> None:
         self.tesseract_cmd = tesseract_cmd
         self.lang = lang
+        self.tessdata_dir = Path(tessdata_dir) if tessdata_dir else None
+        self.name = f"tesseract-{lang}"
 
     def read_text(self, image: np.ndarray, *, char_whitelist: str | None = None) -> OCRText:
         try:
@@ -77,6 +87,15 @@ class TesseractEngine:
 
         # psm 6: treat the image as a single uniform block of text.
         config = "--psm 6"
+        if self.tessdata_dir:
+            model = self.tessdata_dir / f"{self.lang}.traineddata"
+            if not model.is_file():
+                raise OCREngineUnavailable(f"Model file not found: {model}")
+            tessdata = self.tessdata_dir.resolve().as_posix()
+            if " " in tessdata:
+                # pytesseract can't pass a quoted path through to tesseract on Windows.
+                raise OCREngineUnavailable(f"Model folder path must not contain spaces: {tessdata}")
+            config += f" --tessdata-dir {tessdata}"
         if char_whitelist:
             config += f" -c tessedit_char_whitelist={char_whitelist}"
 

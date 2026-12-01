@@ -31,8 +31,10 @@ Then open http://127.0.0.1:8000/health. The app blocks its own outbound network 
 1. Install Tesseract for Windows (the UB Mannheim build is the usual one).
    With winget: `winget install --id UB-Mannheim.TesseractOCR --exact`
 2. It is found automatically on PATH or in `C:\Program Files\Tesseract-OCR\`. Anywhere else, set `TESSERACT_CMD` to the full path of `tesseract.exe`.
+3. Fetch the MRZ-trained model (one-off, the only step that needs internet; details in [ml/MODELS.md](ml/MODELS.md)):
+   `python scripts/fetch_models.py`
 
-Without it the endpoint returns `503`. The tests don't need it: they use a fake engine.
+The MRZ model is tried first, with Tesseract's `eng` model as a second opinion; check digits pick the best data, and names come from the MRZ model. Without the MRZ model it falls back to `eng` alone (names may contain stray letters). Without Tesseract at all the endpoint returns `503`. The tests need neither: they use a fake engine.
 
 ```powershell
 curl.exe -F "file=@passport.jpg;type=image/jpeg" http://127.0.0.1:8000/verify/document

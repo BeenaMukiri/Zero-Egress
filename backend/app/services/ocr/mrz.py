@@ -16,7 +16,7 @@ overflow into the optional data field) are not yet handled.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 from datetime import date
 
@@ -378,6 +378,23 @@ def _parse_td1_with_repair(lines: list[str], today: date) -> MRZData:
                 best = mrz
     assert best is not None
     return best
+
+
+def with_names_from(mrz: MRZData, source: MRZData) -> MRZData:
+    """Return ``mrz`` with the name fields taken from ``source`` (same format).
+
+    Names have no check digit, so when two OCR models read the same document,
+    the checks can pick the data line but not the names. This lets the caller
+    take names from the model that reads names best.
+    """
+    if source.format != mrz.format:
+        return mrz
+    idx = 0 if mrz.format == "TD3" else 2
+    names_line = source.raw_lines[idx]
+    surname, given = _parse_names(names_line[5:44] if mrz.format == "TD3" else names_line)
+    raw = list(mrz.raw_lines)
+    raw[idx] = names_line
+    return replace(mrz, surname=surname, given_names=given, raw_lines=raw)
 
 
 def parse_mrz(text: str, *, today: date | None = None) -> MRZData:
