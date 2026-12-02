@@ -1,0 +1,11 @@
+# Render blueprint: free public demo with HTTPS, built from the Dockerfile.
+# Deploy: https://render.com/deploy?repo=https://github.com/BeenaMukiri/Zero-Egress
+# The free plan has 512 MB of memory; the app peaks around 300 MB.
+services:
+  - type: web
+    name: zero-egress
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true # redeploy on every push to main

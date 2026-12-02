@@ -37,15 +37,11 @@ docker run --rm -p 7860:7860 zero-egress
 
 Then open **http://localhost:7860/**. The image is set up as a public demo: the page warns visitors not to use a real ID, and ICAO specimen passports are accepted. To turn that off, add `-e KYC_DEMO_MODE=0 -e KYC_ALLOW_SPECIMEN=0`. Internet is used only during the build; the running app blocks its own outbound traffic as usual.
 
-### Deploy as a public demo (Hugging Face Spaces)
+### Deploy as a public demo
 
-Free hosting with HTTPS, which browsers require before they allow the camera:
+**Render (free):** click [Deploy to Render](https://render.com/deploy?repo=https://github.com/BeenaMukiri/Zero-Egress). It reads [render.yaml](render.yaml), builds the Dockerfile and serves the app over HTTPS, which browsers require before they allow the camera. Free instances sleep after 15 minutes without visitors, and the first visit after that takes about a minute.
 
-```bash
-HF_TOKEN=hf_xxx bash scripts/deploy_space.sh
-```
-
-`HF_TOKEN` is a Hugging Face access token with write permission. The script creates the Space if needed and publishes the current commit. Hugging Face builds the Dockerfile and serves the app at `https://<user>-zero-egress.hf.space`.
+**Hugging Face Spaces (needs PRO):** `HF_TOKEN=hf_xxx bash scripts/deploy_space.sh`, with a write token. Free accounts can't create Docker Spaces (HTTP 402).
 
 ### OCR engine
 

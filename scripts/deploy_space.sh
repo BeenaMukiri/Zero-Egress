@@ -32,13 +32,16 @@ HF_USER="$(api https://huggingface.co/api/whoami-v2 | python -c 'import json,sys
 SPACE="$HF_USER/$SPACE_NAME"
 echo "Space: $SPACE"
 
-status="$(api -o /dev/null -w '%{http_code}' -X POST https://huggingface.co/api/repos/create \
+body="$(mktemp)"
+status="$(api -o "$body" -w '%{http_code}' -X POST https://huggingface.co/api/repos/create \
   -H 'Content-Type: application/json' \
   -d "{\"type\":\"space\",\"name\":\"$SPACE_NAME\",\"sdk\":\"docker\",\"private\":false}")"
 case "$status" in
   200) echo "Created the Space." ;;
   409) echo "Space already exists; updating it." ;;
-  *) echo "Couldn't create the Space (HTTP $status)." >&2; exit 1 ;;
+  402) echo "Hugging Face refused (HTTP 402): Docker Spaces need a PRO subscription." >&2
+       cat "$body" >&2; echo >&2; exit 1 ;;
+  *) echo "Couldn't create the Space (HTTP $status):" >&2; cat "$body" >&2; echo >&2; exit 1 ;;
 esac
 
 WORK="$(mktemp -d)"
