@@ -128,7 +128,12 @@ class FaceMatchService:
 
         name = label.replace("_", " ").capitalize()
         gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        for issue in assess_quality(gray).issues:  # blurry or dark -> unreliable embedding
+        for issue in assess_quality(gray).issues:  # blurry -> unreliable embedding
+            # Brightness and glare of the whole frame don't matter for a selfie: a
+            # bright window behind the person (seen in a real webcam attempt) is
+            # fine. Exposure is checked on the face itself below.
+            if issue.code in _WHOLE_FRAME_ONLY:
+                continue
             add(issue.code, Outcome.retake if issue.severity == Severity.retake else Outcome.info,
                 f"{name}: {issue.message}")
 
@@ -144,6 +149,14 @@ class FaceMatchService:
         elif face is not None and face.size < p.min_face_size:
             add("face_too_small", Outcome.retake, f"{name}: face is too small; move closer")
             face = None
+        if face is not None:
+            region = _face_region(image, face)
+            if region.size:
+                if (region >= 250).mean() > FACE_OVEREXPOSED_ABOVE:
+                    add("face_overexposed", Outcome.retake,
+                        f"{name}: too much light on your face; move away from direct light")
+                elif region.mean() < FACE_TOO_DARK_BELOW:
+                    add("face_too_dark", Outcome.retake, f"{name}: your face is too dark; face a light source")
         if any(f.outcome == Outcome.retake for f in findings):
             face = None
         return Applicant(image=image, face=face, largest=faces[0] if faces else None,
@@ -165,6 +178,19 @@ class FaceMatchService:
             if faces:
                 return rotated, faces, rotation
         return image, [], 0
+
+
+_WHOLE_FRAME_ONLY = {"glare", "some_glare", "too_dark"}
+FACE_OVEREXPOSED_ABOVE = 0.25  # fraction of near-white pixels on the face
+FACE_TOO_DARK_BELOW = 45.0     # mean brightness of the face, 0-255
+
+
+def _face_region(image: np.ndarray, face: DetectedFace) -> np.ndarray:
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape[:2]
+    x0, y0 = max(0, face.x), max(0, face.y)
+    x1, y1 = min(w, face.x + face.width), min(h, face.y + face.height)
+    return gray[y0:y1, x0:x1]
 
 
 def _box(face: DetectedFace | None) -> FaceBox | None:

@@ -128,3 +128,13 @@ def test_missing_face_model_returns_503(client, tmp_path):
     response = kyc(client)
     assert response.status_code == 503
     assert "Face model" in response.json()["detail"]
+
+
+def test_face_mismatch_on_unreadable_id_is_retake_not_reject(client):
+    # Real webcam attempt: passport too small/blurry to read, so its face photo
+    # "didn't match". A bad photo must not get the applicant rejected.
+    setup("nothing readable", similarity=0.1)
+    body = kyc(client).json()
+    codes = [r["code"] for r in body["reasons"]]
+    assert body["decision"] == "retake"
+    assert "face_unclear_id_photo" in codes and "face_mismatch" not in codes

@@ -31,7 +31,8 @@ class DocumentVerificationService:
         quality = assess_quality(image)
         ocr = self.ocr.extract_from_image(image, today=today)
 
-        reasons = _quality_findings(quality) + _ocr_findings(ocr)
+        data_read = ocr.status == OCRStatus.ok
+        reasons = _quality_findings(quality, data_read=data_read) + _ocr_findings(ocr)
         if ocr.status == OCRStatus.ok and ocr.mrz is not None:
             # Only apply business rules to data whose check digits passed.
             reasons += check_document(ocr.mrz, today=today, policy=self.policy)
@@ -51,9 +52,18 @@ class DocumentVerificationService:
         )
 
 
-def _quality_findings(quality: QualityReport) -> list[Finding]:
+def _quality_findings(quality: QualityReport, *, data_read: bool) -> list[Finding]:
+    """Photo quality explains failures; it doesn't overrule success.
+
+    If the MRZ was read and every check digit passed, the photo was good enough
+    for the data, so quality issues are only notes. A real webcam attempt was
+    sent back for "glare" that was a bright window beside the person, while the
+    passport itself read perfectly. (The ID's face photo is judged separately
+    by face match.) If reading failed, the issues are shown as the likely cause.
+    """
     return [
-        Finding(code=i.code, outcome=Outcome.retake if i.severity == Severity.retake else Outcome.info,
+        Finding(code=i.code,
+                outcome=Outcome.retake if i.severity == Severity.retake and not data_read else Outcome.info,
                 message=i.message)
         for i in quality.issues
     ]

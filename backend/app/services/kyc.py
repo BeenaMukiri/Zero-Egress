@@ -8,8 +8,9 @@ from datetime import date
 
 import cv2
 
-from app.models.face import KYCResult
-from app.models.verification import Finding, Outcome
+from app.models.document import OCRStatus
+from app.models.face import FaceMatchResult, FaceMatchStatus, KYCResult
+from app.models.verification import DocumentVerificationResult, Finding, Outcome
 from app.services.document_verification.service import DocumentVerificationService
 from app.services.face_match.service import FaceMatchService
 from app.services.liveness.service import LivenessService
@@ -40,6 +41,7 @@ class KYCService:
 
         document = self.documents.verify_image(cv2.cvtColor(id_color, cv2.COLOR_BGR2GRAY), today=today)
         face = self.faces.compare(id_color, selfie)
+        face = _distrust_mismatch_on_unreadable_id(face, document)
         reasons = document.reasons + face.reasons
 
         liveness_result = None
@@ -56,3 +58,22 @@ class KYCService:
         reasons = sort_findings(reasons)
         return KYCResult(decision=decide(reasons), reasons=reasons, document=document,
                          face=face, liveness=liveness_result)
+
+
+def _distrust_mismatch_on_unreadable_id(face: FaceMatchResult, document: DocumentVerificationResult) -> FaceMatchResult:
+    """A face mismatch only counts if the ID photo was good enough to read.
+
+    In a real webcam attempt the passport was too small and blurry for its MRZ
+    to be read, and its tiny face photo then "didn't match" the applicant:
+    rejected for a bad photo. If the same image was too poor for the text, it's
+    too poor to judge the face: ask for a better ID photo instead.
+    """
+    if face.status != FaceMatchStatus.no_match or document.ocr.status == OCRStatus.ok:
+        return face
+    reasons = [
+        Finding(code="face_unclear_id_photo", outcome=Outcome.retake,
+                message="The ID photo wasn't clear enough to compare faces; retake the ID photo closer and in focus")
+        if r.code == "face_mismatch" else r
+        for r in face.reasons
+    ]
+    return face.model_copy(update={"reasons": reasons, "decision": decide(reasons)})

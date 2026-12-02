@@ -57,10 +57,20 @@ def test_failed_check_digits_mean_retake_and_rules_not_applied():
     assert "expired" not in reason_codes(result)
 
 
-def test_blurry_photo_means_retake_even_if_mrz_read():
-    result = verify(make_td3(), png=document_png(blur=6))
+def test_quality_issue_is_only_a_note_when_mrz_read():
+    # Real webcam attempt: a bright window counted as "glare" while the passport
+    # read perfectly. If the data was read and checked, the photo was good enough.
+    for png in (document_png(blur=6), document_png(glare=0.3)):
+        result = verify(make_td3(), png=png)
+        assert result.decision == Decision.approved, reason_codes(result)
+        assert all(r.outcome.value == "info" for r in result.reasons)
+
+
+def test_quality_issue_explains_failed_read():
+    result = verify("unreadable", png=document_png(glare=0.3))
     assert result.decision == Decision.retake
-    assert "blurry" in reason_codes(result)
+    assert {"glare", "mrz_not_found"} <= set(reason_codes(result))
+    assert next(r for r in result.reasons if r.code == "glare").outcome.value == "retake"
 
 
 def test_rejection_outranks_retake():

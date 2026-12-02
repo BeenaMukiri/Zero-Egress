@@ -227,3 +227,34 @@ def test_real_embedder_returns_unit_vector():
 def test_missing_model_file_reported(tmp_path):
     with pytest.raises(FaceModelUnavailable, match="fetch_models"):
         YuNetDetector(tmp_path / "missing.onnx").detect(good_image())
+
+
+# --- Exposure is judged on the face, not the whole frame (real webcam attempt) ---
+
+import cv2  # noqa: E402
+
+
+def selfie_with(face_value=None, bright_background=False):
+    img = good_selfie()
+    if bright_background:
+        img[:, img.shape[1] // 2 :] = 255  # a blown-out window beside the person (face is on the left)
+    if face_value is not None:
+        img[100:250, 100:250] = face_value  # the face box used by face()
+    return img
+
+
+def test_bright_background_in_selfie_is_fine():
+    result, _ = compare([face()], [face()], selfie=selfie_with(bright_background=True))
+    assert not any("glare" in c for c in codes(result)), codes(result)
+    assert result.decision == Decision.approved
+
+
+def test_overexposed_face_means_retake():
+    result, _ = compare([face()], [face()], selfie=selfie_with(face_value=255))
+    assert "selfie_face_overexposed" in codes(result)
+    assert result.decision == Decision.retake
+
+
+def test_dark_face_means_retake():
+    result, _ = compare([face()], [face()], selfie=selfie_with(face_value=20))
+    assert "selfie_face_too_dark" in codes(result)

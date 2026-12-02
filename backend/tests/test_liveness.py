@@ -209,3 +209,13 @@ def test_frame_without_face():
     result = service.verify(c.id, frames)
     assert result.decision == Decision.retake
     assert "liveness_frame_face_not_found" in codes(result)
+
+
+def test_second_face_in_frame_suggests_putting_id_away():
+    scene, store, service = make()
+    c = store.create()
+    frames = frames_for(scene, c)
+    scene.faces[id(frames[1])].append(face_with_turn(0.0, size=150))  # the passport photo, held near the camera
+    result = service.verify(c.id, frames)
+    message = next(r.message for r in result.reasons if r.code == "liveness_frame_multiple_faces")
+    assert "Put your ID document away" in message

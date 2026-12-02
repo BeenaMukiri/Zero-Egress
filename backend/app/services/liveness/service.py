@@ -91,6 +91,9 @@ class LivenessService:
             applicant = self.faces.find_applicant(frame, label="liveness_frame")
             for f in applicant.findings:
                 detail = f.message.split(": ", 1)[-1]  # drop the generic "Liveness frame:" prefix
+                if f.code == "liveness_frame_multiple_faces":
+                    # Usually the ID document still in view: its photo counts as a face.
+                    detail = "more than one face in view. Put your ID document away and make sure only you are in frame."
                 reasons.append(f.model_copy(update={"message": f"Photo {n}: {detail}"}))
             if applicant.face is None:
                 steps.append(LivenessStepResult(step=step.value, pose_ok=False))
