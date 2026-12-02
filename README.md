@@ -22,7 +22,9 @@ python -m pytest
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Then open http://127.0.0.1:8000/health. The app blocks its own outbound network access at startup (`app/core/egress_guard.py`), and every test runs with that guard on.
+Then open **http://127.0.0.1:8000/** for the capture page: photograph the ID, take a selfie, follow the head-turn steps, see the result. The camera needs `127.0.0.1` or `localhost` (browsers only allow cameras on secure or local addresses). Without a camera, photos can be uploaded instead.
+
+The app blocks its own outbound network access at startup (`app/core/egress_guard.py`), and every test runs with that guard on. The page is sent with a Content-Security-Policy that stops the browser from loading or sending anything to any other address.
 
 ### OCR engine
 
@@ -70,7 +72,7 @@ backend/                 API server and core verification logic
   app/models/            Data models / schemas
   app/storage/           Local encrypted storage layer
   tests/                 Backend tests
-frontend/                Capture UI (document + selfie upload)
+frontend/public/         Capture page: plain HTML, CSS and JS, served by the backend (no build step, no external libraries)
 ml/
   models/                Local model weights (not committed)
   training/              Training / fine-tuning scripts

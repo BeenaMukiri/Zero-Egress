@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify your identity</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <h1>Verify your identity</h1>
+      <p class="lede">Your ID and photos are checked on this computer and never leave it.</p>
+      <p class="egress" id="egress-status" data-state="checking">
+        <span class="egress-dot" aria-hidden="true"></span>
+        <span id="egress-text">Checking that the internet block is on…</span>
+      </p>
+    </div>
+  </header>
+
+  <main class="page">
+    <ol class="progress" aria-label="Steps">
+      <li data-step="id" aria-current="step"><span class="progress-n">1</span> ID document</li>
+      <li data-step="selfie"><span class="progress-n">2</span> Selfie</li>
+      <li data-step="liveness"><span class="progress-n">3</span> Head turns</li>
+      <li data-step="result"><span class="progress-n">4</span> Result</li>
+    </ol>
+
+    <!-- Capture steps share one camera viewport -->
+    <section class="step" id="capture" aria-labelledby="capture-title">
+      <h2 id="capture-title">Photograph your passport</h2>
+      <p class="hint" id="capture-hint">Open it at the photo page. Fit the page inside the frame with the two lines of &lt;&lt;&lt; text along the bottom.</p>
+
+      <div class="viewport" id="viewport" data-guide="card">
+        <video id="video" playsinline muted></video>
+        <img id="still" alt="" hidden>
+        <div class="guide guide-card" aria-hidden="true"><span class="guide-mrz"></span></div>
+        <div class="guide guide-face" aria-hidden="true"></div>
+        <p class="instruction" id="instruction" aria-live="assertive" hidden></p>
+        <p class="no-camera" id="no-camera" hidden>No camera available. Upload a photo instead.</p>
+      </div>
+
+      <div class="actions" id="capture-actions">
+        <button type="button" class="primary" id="shoot">Take photo</button>
+        <button type="button" class="primary" id="use" hidden>Use this photo</button>
+        <button type="button" class="secondary" id="retry" hidden>Take it again</button>
+        <label class="secondary file-button" id="upload-label">
+          Upload a file
+          <input type="file" id="upload" accept="image/jpeg,image/png,image/webp">
+        </label>
+      </div>
+
+      <div class="actions" id="liveness-actions" hidden>
+        <button type="button" class="primary" id="start-liveness">Start head turns</button>
+        <button type="button" class="secondary" id="skip-liveness">Skip this step</button>
+      </div>
+      <p class="hint small" id="liveness-note" hidden>You’ll be asked to look straight and turn your head left and right. A photo is taken automatically at each step, so a printed picture can’t be used in your place.</p>
+
+      <ol class="frames" id="frames" aria-label="Head-turn photos taken" hidden></ol>
+      <p class="error" id="error" role="alert" hidden></p>
+    </section>
+
+    <section class="step" id="working" hidden aria-live="polite">
+      <h2>Checking your documents</h2>
+      <p class="hint">Reading your passport, comparing faces and checking the head turns. This takes a few seconds.</p>
+      <div class="working-bar" aria-hidden="true"></div>
+    </section>
+
+    <section class="step" id="result" hidden aria-labelledby="result-title">
+      <div class="dossier">
+        <div class="stamp" id="stamp" aria-hidden="true">
+          <span class="stamp-word" id="stamp-word"></span>
+          <span class="stamp-date" id="stamp-date"></span>
+        </div>
+        <h2 id="result-title" tabindex="-1"></h2>
+        <p class="hint" id="result-summary"></p>
+
+        <dl class="fields" id="fields"></dl>
+      </div>
+
+      <h3>What was checked</h3>
+      <ul class="checks" id="checks"></ul>
+
+      <h3 id="reasons-title">What needs attention</h3>
+      <ul class="reasons" id="reasons"></ul>
+
+      <div class="actions">
+        <button type="button" class="primary" id="restart">Start again</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Photos are sent only to this computer’s own server (<span id="origin"></span>). Nothing is stored after the check.</p>
+  </footer>
+</body>
+</html>

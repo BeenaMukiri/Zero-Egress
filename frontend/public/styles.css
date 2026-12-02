@@ -1,0 +1,355 @@
+/* Zero-Egress KYC capture page.
+   System fonts only: web fonts would mean downloading files, which this
+   project doesn't do. Document data uses OCR-A lettering, like a real MRZ, where
+   the browser exposes it (Chromium hides it on Windows), else Consolas. */
+
+:root {
+  --paper: #eaf2f0;        /* passport page tint */
+  --paper-deep: #dbe8e5;
+  --ink: #1c2a3a;          /* text, buttons */
+  --ink-soft: #4a5a6a;
+  --line: #a8c9c4;         /* security-pattern line */
+  --white: #fbfdfc;
+
+  --approved: #1e6b47;     /* stamp inks */
+  --review: #8a5a00;
+  --retake: #2c4f94;
+  --rejected: #a3241b;
+
+  --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --ocr: "OCR A Extended", "OCR A Std", "OCR-A", Consolas, "Courier New", monospace;
+
+  --measure: 44rem;
+  --radius-control: 6px;
+  --radius-frame: 14px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { color-scheme: light; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.0625rem/1.55 var(--ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 { line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2rem, 1.4rem + 2.6vw, 3rem); font-weight: 600; letter-spacing: -0.02em; }
+h2 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.01em; }
+h3 { font-size: 1.05rem; font-weight: 600; margin-top: 2.25rem; }
+p { margin: 0; }
+
+:focus-visible { outline: 3px solid var(--retake); outline-offset: 3px; }
+
+[hidden] { display: none !important; }
+
+/* ---------------------------------------------------------------- masthead */
+/* The one decorative surface: a guilloche-style security pattern, as printed
+   behind passport data pages. */
+.masthead {
+  background-color: var(--paper-deep);
+  background-image:
+    repeating-radial-gradient(circle at 12% 140%, transparent 0 9px, rgb(168 201 196 / 0.55) 9px 10px),
+    repeating-radial-gradient(circle at 88% -60%, transparent 0 13px, rgb(168 201 196 / 0.45) 13px 14px);
+  border-bottom: 1px solid var(--line);
+}
+.masthead-inner {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 3rem 1.5rem 2rem;
+}
+.lede { margin-top: 0.75rem; font-size: 1.2rem; color: var(--ink-soft); max-width: 34rem; }
+
+.egress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 1.25rem;
+  padding: 0.35rem 0.8rem 0.35rem 0.65rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.9rem;
+}
+.egress-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--ink-soft); }
+.egress[data-state="on"] .egress-dot { background: var(--approved); }
+.egress[data-state="off"] .egress-dot { background: var(--rejected); }
+.egress[data-state="off"] { color: var(--rejected); border-color: currentColor; }
+
+/* ---------------------------------------------------------------- layout */
+.page { max-width: var(--measure); margin: 0 auto; padding: 2rem 1.5rem 3rem; }
+.step { margin-top: 2rem; }
+.hint { margin-top: 0.5rem; color: var(--ink-soft); max-width: 38rem; }
+.hint.small { font-size: 0.95rem; }
+
+/* A real sequence, so it is numbered. */
+.progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+.progress li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 3px solid var(--line);
+}
+.progress-n {
+  display: inline-grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.progress li[aria-current="step"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+.progress li.done { color: var(--ink); border-bottom-color: var(--ink-soft); }
+.progress li.done .progress-n { background: var(--ink); color: var(--white); border-color: var(--ink); }
+
+/* ---------------------------------------------------------------- camera */
+.viewport {
+  position: relative;
+  margin-top: 1.25rem;
+  aspect-ratio: 4 / 3;
+  background: var(--ink);
+  border-radius: var(--radius-frame);
+  overflow: hidden;
+}
+.viewport video, .viewport img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.viewport img { object-fit: contain; background: var(--ink); }
+/* Selfie preview behaves like a mirror; the photo sent is not mirrored. */
+.viewport.mirror video { transform: scaleX(-1); }
+
+.guide { position: absolute; pointer-events: none; display: none; }
+.viewport[data-guide="card"] .guide-card,
+.viewport[data-guide="face"] .guide-face { display: block; }
+.viewport.has-still .guide { display: none; }
+
+.guide-card {
+  inset: 12% 8%;
+  border: 2px dashed rgb(251 253 252 / 0.85);
+  border-radius: 10px;
+}
+.guide-mrz {
+  position: absolute;
+  left: 4%; right: 4%; bottom: 6%;
+  height: 18%;
+  border: 2px solid rgb(251 253 252 / 0.85);
+  border-radius: 4px;
+  background: repeating-linear-gradient(90deg, rgb(251 253 252 / 0.18) 0 6px, transparent 6px 12px);
+}
+.guide-face {
+  left: 50%; top: 50%;
+  width: 46%; height: 78%;
+  transform: translate(-50%, -50%);
+  border: 2px dashed rgb(251 253 252 / 0.85);
+  border-radius: 50%;
+}
+
+.instruction {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 1rem 1.25rem;
+  background: rgb(28 42 58 / 0.82);
+  color: var(--white);
+  font-size: 1.35rem;
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+.instruction .count { font-size: 2rem; font-variant-numeric: tabular-nums; }
+
+.no-camera {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  color: var(--paper);
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- controls */
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem; }
+
+button, .file-button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.75rem 1.25rem;
+  border-radius: var(--radius-control);
+  border: 1.5px solid var(--ink);
+  cursor: pointer;
+  min-height: 2.9rem;
+}
+.primary { background: var(--ink); color: var(--white); }
+.primary:hover { background: #2b3e53; }
+.secondary { background: transparent; color: var(--ink); }
+.secondary:hover { background: var(--paper-deep); }
+button:disabled { opacity: 0.5; cursor: progress; }
+
+.file-button { display: inline-flex; align-items: center; position: relative; }
+.file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-button:focus-within { outline: 3px solid var(--retake); outline-offset: 3px; }
+
+.frames {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+.frames li { font-size: 0.85rem; color: var(--ink-soft); }
+.frames img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; display: block; margin-bottom: 0.25rem; }
+.frames .pending { aspect-ratio: 3 / 4; border: 1.5px dashed var(--line); border-radius: 6px; margin-bottom: 0.25rem; }
+
+.error {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--rejected);
+  background: var(--white);
+  color: var(--rejected);
+}
+
+.working-bar {
+  margin-top: 1.5rem;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--ink) 0 30%, var(--line) 30%);
+  background-size: 200% 100%;
+  animation: working 1.4s linear infinite;
+}
+@keyframes working { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* ---------------------------------------------------------------- result */
+.dossier {
+  position: relative;
+  padding: 1.75rem 1.75rem 1.5rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-frame);
+  overflow: hidden;
+}
+
+/* The memorable thing: an ink stamp, pressed once. */
+.stamp {
+  --ink-color: var(--ink);
+  position: absolute;
+  top: 1.25rem;
+  right: 1.25rem;
+  display: grid;
+  justify-items: center;
+  padding: 0.55rem 1rem 0.45rem;
+  border: 3px double var(--ink-color);
+  border-radius: 10px;
+  color: var(--ink-color);
+  transform: rotate(-7deg);
+  opacity: 0.88;
+  animation: press 0.42s cubic-bezier(.2, .9, .3, 1.3) both;
+}
+.stamp-word { font-size: 1.5rem; font-weight: 800; letter-spacing: 0.04em; line-height: 1.1; }
+.stamp-date { font-family: var(--ocr); font-size: 0.8rem; }
+.stamp[data-decision="approved"] { --ink-color: var(--approved); }
+.stamp[data-decision="review"]   { --ink-color: var(--review); }
+.stamp[data-decision="retake"]   { --ink-color: var(--retake); }
+.stamp[data-decision="rejected"] { --ink-color: var(--rejected); }
+@keyframes press {
+  from { transform: rotate(-7deg) scale(1.5); opacity: 0; }
+  to   { transform: rotate(-7deg) scale(1);   opacity: 0.88; }
+}
+
+.dossier h2 { padding-right: 11rem; }
+.dossier .hint { padding-right: 9rem; }
+
+.fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.5rem;
+  margin: 1.5rem 0 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.fields dt { color: var(--ink-soft); font-size: 0.95rem; }
+.fields dd { margin: 0; font-family: var(--ocr); font-size: 1.05rem; letter-spacing: 0.03em; }
+
+.checks, .reasons { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+.checks li {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--paper-deep);
+}
+.checks .mark { font-weight: 700; }
+.checks .ok .mark { color: var(--approved); }
+.checks .bad .mark { color: var(--rejected); }
+.checks .skip .mark { color: var(--ink-soft); }
+.checks .detail { color: var(--ink-soft); font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+
+.reasons li {
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 0.5rem;
+  background: var(--white);
+  border-left: 4px solid var(--ink-soft);
+  border-radius: 0 6px 6px 0;
+}
+.reasons li[data-outcome="rejected"] { border-left-color: var(--rejected); }
+.reasons li[data-outcome="retake"] { border-left-color: var(--retake); }
+.reasons li[data-outcome="review"] { border-left-color: var(--review); }
+
+/* ---------------------------------------------------------------- footer */
+.footer {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 1.5rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+/* ---------------------------------------------------------------- small screens */
+@media (max-width: 560px) {
+  .masthead-inner { padding-top: 2rem; }
+  .progress { grid-template-columns: repeat(2, 1fr); row-gap: 0.75rem; }
+  .viewport { aspect-ratio: 3 / 4; }
+  .guide-card { inset: 22% 5%; }
+  .dossier { padding: 1.5rem 1.25rem 1.25rem; }
+  .stamp {
+    position: static;
+    display: inline-grid;
+    margin: 0.25rem 0 1.25rem 0.5rem;
+    padding: 0.4rem 0.8rem 0.35rem;
+  }
+  .stamp-word { font-size: 1.25rem; }
+  .dossier h2, .dossier .hint { padding-right: 0; }
+  .checks li { grid-template-columns: 1.5rem 1fr; row-gap: 0.1rem; }
+  .checks .detail { grid-column: 2; }
+  .fields { grid-template-columns: 1fr; gap: 0.1rem; }
+  .fields dd { margin-bottom: 0.6rem; }
+  .actions > * { flex: 1 1 100%; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp, .working-bar { animation: none; }
+}

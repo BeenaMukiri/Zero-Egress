@@ -90,7 +90,8 @@ class LivenessService:
         for n, (step, frame) in enumerate(zip(challenge.steps, frames), start=1):
             applicant = self.faces.find_applicant(frame, label="liveness_frame")
             for f in applicant.findings:
-                reasons.append(f.model_copy(update={"message": f"Photo {n} ({step.value}): {f.message}"}))
+                detail = f.message.split(": ", 1)[-1]  # drop the generic "Liveness frame:" prefix
+                reasons.append(f.model_copy(update={"message": f"Photo {n}: {detail}"}))
             if applicant.face is None:
                 steps.append(LivenessStepResult(step=step.value, pose_ok=False))
                 continue
@@ -103,8 +104,14 @@ class LivenessService:
             else:
                 pose_ok = ratio <= -p.turn_min
             if not pose_ok:
-                add("liveness_pose_mismatch", Outcome.retake,
-                    f"Photo {n}: expected '{INSTRUCTIONS[step].lower()}', head turn measured {ratio:+.2f}")
+                # The measured value is in the step results; the message says what to do.
+                if step == Step.look_straight:
+                    message = f"Photo {n}: you weren't looking straight at the camera. Face the camera directly."
+                else:
+                    side = "left" if step == Step.turn_left else "right"
+                    message = (f"Photo {n}: your head didn't turn far enough to your {side}. "
+                               f"Turn further when asked, about a quarter of the way to a side view.")
+                add("liveness_pose_mismatch", Outcome.retake, message)
 
             embedding = self.faces.embedder.embed(applicant.image, applicant.face)
             if first_embedding is None:
