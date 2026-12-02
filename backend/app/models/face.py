@@ -34,6 +34,8 @@ class FaceMatchResult(BaseModel):
     review_threshold: float
     id_face: FaceBox | None = None
     selfie_face: FaceBox | None = None
+    id_rotation: int = Field(default=0, description="Degrees clockwise the ID image was turned to find the face")
+    selfie_rotation: int = Field(default=0, description="Degrees clockwise the selfie was turned to find the face")
     reasons: list[Finding] = Field(default_factory=list)
 
 

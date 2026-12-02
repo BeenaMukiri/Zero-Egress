@@ -24,17 +24,22 @@ def face(size: int = 150, x: int = 100, y: int = 100) -> DetectedFace:
     return DetectedFace(x=x, y=y, width=size, height=size, score=0.95, raw=np.zeros(15, np.float32))
 
 
-class FakeDetector:
-    """First call is the ID image, second the selfie."""
+ID_SIZE = (900, 560)      # width, height of test ID images (landscape)
+SELFIE_SIZE = (600, 800)  # test selfies (portrait)
 
-    def __init__(self, id_faces, selfie_faces):
-        self.results = [id_faces, selfie_faces]
-        self.calls = 0
+
+class FakeDetector:
+    """Tells ID and selfie apart by image size; a rotated ID matches neither, so
+    it 'finds' faces only in the orientation the test sets up."""
+
+    def __init__(self, id_faces, selfie_faces, sideways_id_faces=None):
+        self.by_shape = {(ID_SIZE[1], ID_SIZE[0]): id_faces,
+                         (SELFIE_SIZE[1], SELFIE_SIZE[0]): selfie_faces}
+        if sideways_id_faces is not None:
+            self.by_shape[(ID_SIZE[0], ID_SIZE[1])] = sideways_id_faces
 
     def detect(self, image):
-        result = self.results[min(self.calls, 1)]
-        self.calls += 1
-        return result
+        return self.by_shape.get(image.shape[:2], [])
 
 
 class FakeEmbedder:
@@ -51,13 +56,17 @@ class FakeEmbedder:
 
 
 def good_image():
-    return decode_image(document_png(), color=True)
+    return decode_image(document_png(*ID_SIZE), color=True)
+
+
+def good_selfie(**kwargs):
+    return decode_image(document_png(*SELFIE_SIZE, **kwargs), color=True)
 
 
 def compare(id_faces, selfie_faces, similarity=0.8, selfie=None, policy=None):
     embedder = FakeEmbedder(similarity)
     service = FaceMatchService(FakeDetector(id_faces, selfie_faces), embedder, policy)
-    return service.compare(good_image(), selfie if selfie is not None else good_image()), embedder
+    return service.compare(good_image(), selfie if selfie is not None else good_selfie()), embedder
 
 
 def codes(result):
@@ -144,8 +153,38 @@ def test_id_ghost_image_uses_largest_face():
     assert embedder.faces_seen[0] is main
 
 
+def face_scored(score: float, size: int = 150) -> DetectedFace:
+    f = face(size)
+    f.score = score
+    return f
+
+
+def test_sideways_id_uses_orientation_with_most_confident_face():
+    # Real passport scan: sideways face scored 0.86 and gave similarity 0.003
+    # with the same person's selfie; upright it scored 0.96 and matched at 0.58.
+    detector = FakeDetector(id_faces=[face_scored(0.86)], selfie_faces=[face()],
+                            sideways_id_faces=[face_scored(0.96)])
+    embedder = FakeEmbedder(0.8)
+    result = FaceMatchService(detector, embedder).compare(good_image(), good_selfie())
+    assert result.id_rotation in (90, 270)
+    assert embedder.faces_seen[0].score == 0.96
+
+
+def test_photo_on_held_id_card_is_not_a_second_person():
+    # Real selfie: applicant (479px face) holding a PAN card whose photo (30px)
+    # was detected as a second face.
+    result, _ = compare([face()], [face(size=479), face(size=30, x=550)])
+    assert "selfie_multiple_faces" not in codes(result)
+    assert result.decision == Decision.approved
+
+
+def test_second_person_of_similar_size_still_caught():
+    result, _ = compare([face()], [face(size=479), face(size=200, x=550)])
+    assert "selfie_multiple_faces" in codes(result)
+
+
 def test_blurry_selfie_means_retake_and_nothing_compared():
-    blurry = decode_image(document_png(blur=6), color=True)
+    blurry = good_selfie(blur=6)
     result, embedder = compare([face()], [face()], selfie=blurry)
     assert result.decision == Decision.retake
     assert "selfie_blurry" in codes(result)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 
@@ -41,8 +42,12 @@ _WINDOWS_TESSERACT_PATHS = (
 )
 
 
+@lru_cache(maxsize=1)
 def _find_tesseract() -> str | None:
-    """Find tesseract on PATH, or in its default Windows install folder."""
+    """Find tesseract on PATH, or in its default Windows install folder.
+
+    Cached: searching a long PATH on every OCR call cost ~0.3 s per request.
+    """
     found = shutil.which("tesseract")
     if found:
         return found
@@ -122,3 +127,35 @@ class TesseractEngine:
         text = "\n".join(" ".join(words) for _, words in sorted(lines.items()))
         confidence = sum(confidences) / len(confidences) if confidences else None
         return OCRText(text=text, confidence=confidence)
+
+
+class TesseractOrientation:
+    """Guesses page orientation with Tesseract's OSD (orientation and script detection).
+
+    Used only to decide which rotation to try first; every rotation is still
+    tried if the guess is wrong. Needs ``osd.traineddata``, which ships with
+    the Windows installer.
+    """
+
+    def __init__(self, tesseract_cmd: str | None = None, min_confidence: float = 1.0) -> None:
+        self.tesseract_cmd = tesseract_cmd
+        self.min_confidence = min_confidence
+
+    def detect_rotation(self, image: np.ndarray) -> int | None:
+        try:
+            import pytesseract
+        except ImportError as exc:
+            raise OCREngineUnavailable("pytesseract is not installed") from exc
+        cmd = self.tesseract_cmd or _find_tesseract()
+        if cmd:
+            pytesseract.pytesseract.tesseract_cmd = cmd
+        try:
+            osd = pytesseract.image_to_osd(image, output_type=pytesseract.Output.DICT)
+        except pytesseract.TesseractNotFoundError as exc:
+            raise OCREngineUnavailable("Tesseract binary not found") from exc
+        except pytesseract.TesseractError:
+            return None  # e.g. too little text to decide
+        if float(osd.get("orientation_conf", 0)) < self.min_confidence:
+            return None
+        # OSD's "rotate" is counter-clockwise; this project uses clockwise.
+        return (360 - int(osd["rotate"])) % 360

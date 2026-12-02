@@ -62,6 +62,9 @@ class MRZData:
     # Number of characters inserted/deleted/replaced to make the check digits
     # pass. Non-zero means the OCR was imperfect: treat with more caution.
     repairs: int = 0
+    # Exactly which characters were invented or changed by repair, as
+    # (line index, column). ``repairs`` is its size.
+    repaired_positions: frozenset[tuple[int, int]] = frozenset()
     # Fields not covered by check digits still have a fixed shape (sex is M/F/<,
     # country codes are letters). Catches shifted lines that pass checks by chance.
     structure_ok: bool = True
@@ -145,37 +148,56 @@ def find_mrz_lines(text: str) -> tuple[str, list[str]] | None:
     return None
 
 
-def _line_variants(line: str, length: int, *, denoise: bool = True) -> list[tuple[str, int]]:
-    """Possible corrections of a data line, as ``(line, edits)``, fewest edits first.
+def _line_variants(line: str, length: int, *, denoise: bool = True) -> list[tuple[str, frozenset[int]]]:
+    """Possible corrections of a data line, fewest edits first.
+
+    Returns ``(line, edited_positions)``: the positions in the corrected line
+    whose character was changed or inserted by the repair (for a deletion, the
+    position where the removed character was). Characters that were only
+    shifted back into place are not counted: OCR did read them.
 
     Only used together with check digits, which decide which variant is right.
     """
-    base, edits = line, 0
+    base, noise = line, frozenset()
     if denoise:
         base = _LONE_FILLER_NOISE.sub("<", line)
-        edits = sum(a != b for a, b in zip(line, base))
+        noise = frozenset(i for i, (a, b) in enumerate(zip(line, base)) if a != b)
 
-    variants: list[tuple[str, int]] = [(_fit_length(base, length), edits)]
+    variants: list[tuple[str, frozenset[int]]] = [
+        (_fit_length(base, length), frozenset(i for i in noise if i < length))
+    ]
     diff = len(base) - length
     if 0 < diff <= _MAX_LENGTH_REPAIR:
         # OCR inserted extra characters: try deleting them.
         for drop in combinations(range(len(base)), diff):
             v = "".join(c for i, c in enumerate(base) if i not in drop)
-            variants.append((v, edits + diff))
+            shift = lambda i: i - sum(d < i for d in drop)  # noqa: E731
+            edited = {shift(i) for i in noise if i not in drop}
+            edited |= {shift(d) for d in drop if shift(d) < length}
+            variants.append((v, frozenset(edited)))
     elif 0 < -diff <= _MAX_LENGTH_REPAIR:
-        # OCR dropped characters (usually fillers): try inserting "<".
-        for at in combinations(range(len(base) + 1), -diff):
+        # OCR dropped characters: try inserting "<", but only next to an
+        # existing "<". Dropped fillers come from long "<<<<" runs; inserting
+        # anywhere else (e.g. before a document number, which is never
+        # "<"-prefixed) lets check digits pass by coincidence.
+        def plausible(pos: int) -> bool:
+            return (pos > 0 and base[pos - 1] == "<") or (pos < len(base) and base[pos] == "<")
+
+        positions = [p for p in range(len(base) + 1) if plausible(p)]
+        for at in combinations(positions, -diff):
             chars = list(base)
             for offset, pos in enumerate(at):
                 chars.insert(pos + offset, "<")
-            variants.append(("".join(chars), edits - diff))
+            edited = {pos + offset for offset, pos in enumerate(at)}
+            edited |= {i + sum(p <= i for p in at) for i in noise}
+            variants.append(("".join(chars), frozenset(edited)))
 
     seen: set[str] = set()
     unique = []
-    for v, n in variants:
+    for v, edited in sorted(variants, key=lambda x: len(x[1])):
         if v not in seen:
             seen.add(v)
-            unique.append((v, n))
+            unique.append((v, edited))
     return unique
 
 
@@ -329,6 +351,11 @@ def _parse_td1(lines: list[str], today: date) -> MRZData:
     )
 
 
+def _set_repairs(mrz: MRZData, positions: set[tuple[int, int]]) -> None:
+    mrz.repaired_positions = frozenset(positions)
+    mrz.repairs = len(positions)
+
+
 def rank(mrz: MRZData) -> tuple[bool, int, int]:
     """Sort key for competing readings: valid first, then more passing checks,
     then fewer repairs (the smallest correction is the most likely one)."""
@@ -339,9 +366,9 @@ def _parse_td3_with_repair(lines: list[str], today: date) -> MRZData:
     names_line = _fit_length(lines[0], TD3_LINE_LEN)  # no check digits to guide repair
     best: MRZData | None = None
     for denoise in _denoise_modes(lines[1]):
-        for data_line, edits in _line_variants(lines[1], TD3_LINE_LEN, denoise=denoise):
+        for data_line, edited in _line_variants(lines[1], TD3_LINE_LEN, denoise=denoise):
             mrz = _parse_td3([names_line, data_line], today)
-            mrz.repairs = edits
+            _set_repairs(mrz, {(1, c) for c in edited})
             if best is None or rank(mrz) > rank(best):
                 best = mrz
         if best is not None and best.valid:
@@ -364,20 +391,109 @@ def _parse_td1_with_repair(lines: list[str], today: date) -> MRZData:
 
     def options(line: str, ok) -> list[tuple[str, int]]:
         for denoise in _denoise_modes(line):
-            found = [(v, n) for v, n in _line_variants(line, TD1_LINE_LEN, denoise=denoise) if ok(v)]
+            found = [(v, e) for v, e in _line_variants(line, TD1_LINE_LEN, denoise=denoise) if ok(v)]
             if found:
-                return sorted(found, key=lambda o: o[1])[:20]
-        return [(_fit_length(line, TD1_LINE_LEN), 0)]
+                return found[:20]  # already sorted by number of edits
+        return [(_fit_length(line, TD1_LINE_LEN), frozenset())]
 
     best: MRZData | None = None
-    for v1, n1 in options(lines[0], l1_ok):
-        for v2, n2 in options(lines[1], l2_ok):
+    for v1, e1 in options(lines[0], l1_ok):
+        for v2, e2 in options(lines[1], l2_ok):
             mrz = _parse_td1([v1, v2, l3_fit], today)
-            mrz.repairs = n1 + n2
+            _set_repairs(mrz, {(0, c) for c in e1} | {(1, c) for c in e2})
             if best is None or rank(mrz) > rank(best):
                 best = mrz
     assert best is not None
     return best
+
+
+# Data-line segments: (line index, start, end, check name or None).
+# Segments with a check name carry their own check digit (included in the slice).
+_SEGMENTS = {
+    "TD3": [(1, 0, 10, "document_number"), (1, 10, 13, None), (1, 13, 20, "date_of_birth"),
+            (1, 20, 21, None), (1, 21, 28, "expiry_date"), (1, 28, 43, "optional_data"),
+            (1, 43, 44, None)],
+    "TD1": [(0, 5, 15, "document_number"), (0, 15, 30, None), (1, 0, 7, "date_of_birth"),
+            (1, 7, 8, None), (1, 8, 15, "expiry_date"), (1, 15, 18, None), (1, 18, 29, None),
+            (1, 29, 30, None)],
+}
+_VALID_DOC_TYPES = {"TD3": ("P", "V"), "TD1": ("I", "A", "C")}
+
+
+def doc_type_valid(fmt: str, document_type: str) -> bool:
+    return document_type[:1] in _VALID_DOC_TYPES[fmt]
+
+
+def combine_readings(readings: list[MRZData], *, today: date) -> MRZData:
+    """Merge several readings of the same MRZ field by field.
+
+    ``readings`` are in priority order (preferred engine first). One engine may
+    read the document number right and another the optional data; whole-line
+    ranking would have to pick one and lose the other.
+
+    Safeguards (each learned from a real passport scan):
+      - A field with its own check digit is taken from a fully valid reading,
+        or from a noisier reading only if another reading independently agrees.
+        A check digit alone is a 1-in-10 filter, and noisy readings produce
+        many wrong values. In passport MRZs the composite check gives no extra
+        protection for the document number: it sits at the start of the
+        composite string with the same weights as its own check digit.
+      - Fields without their own check digit (nationality, sex, composite digit,
+        TD1 optional data) are chosen by majority vote, not by "whatever makes
+        the checks pass", which would be the same selection bias.
+
+    Names lines are kept from the best single reading; callers choose names
+    separately (see ``with_names_from``).
+    """
+    if not readings:
+        raise ValueError("no readings")
+    base = max(readings, key=rank)
+    fmt = base.format
+    readings = [r for r in readings if r.format == fmt]
+    if len(readings) == 1:
+        return base
+
+    parse = _parse_td3 if fmt == "TD3" else _parse_td1
+    priority = {id(r): i for i, r in enumerate(readings)}
+    by_preference = sorted(readings, key=lambda r: (not r.valid, r.repairs, priority[id(r)]))
+    lines = [list(l) for l in base.raw_lines]
+    source: dict[tuple[int, int, int], MRZData] = {}
+
+    def key(r: MRZData, li: int, a: int, b: int, numeric_tail: int) -> str:
+        """Segment text with OCR digit confusions normalised where digits are expected."""
+        seg = r.raw_lines[li][a:b]
+        return seg[: len(seg) - numeric_tail] + _digits(seg[len(seg) - numeric_tail:])
+
+    for li, a, b, check in _SEGMENTS[fmt]:
+        if check:
+            # Dates are all digits; other checked fields only end in a digit.
+            tail = (b - a) if check in ("date_of_birth", "expiry_date") else 1
+
+            def repaired_here(r: MRZData) -> bool:
+                return any(pli == li and a <= col < b for pli, col in r.repaired_positions)
+
+            passing = sorted((r for r in by_preference if r.checks.get(check)), key=repaired_here)
+            for cand in passing:
+                k = key(cand, li, a, b, tail)
+                agreed = any(key(o, li, a, b, tail) == k for o in readings if o is not cand)
+                if cand.valid or agreed:
+                    source[(li, a, b)] = cand
+                    break
+        else:
+            votes: dict[str, list[MRZData]] = {}
+            for r in by_preference:
+                votes.setdefault(r.raw_lines[li][a:b], []).append(r)
+            source[(li, a, b)] = max(votes.values(), key=len)[0]  # ties: preferred reading
+
+    for (li, a, b), r in source.items():
+        lines[li][a:b] = r.raw_lines[li][a:b]
+
+    merged = parse(["".join(l) for l in lines], today)
+    # Count only repaired characters that made it into the merged result.
+    taken = {seg: source.get(seg, base) for seg in ((li, a, b) for li, a, b, _ in _SEGMENTS[fmt])}
+    _set_repairs(merged, {(li, col) for (li, a, b), r in taken.items()
+                          for (pli, col) in r.repaired_positions if pli == li and a <= col < b})
+    return merged if rank(merged) >= rank(base) else base
 
 
 def with_names_from(mrz: MRZData, source: MRZData) -> MRZData:

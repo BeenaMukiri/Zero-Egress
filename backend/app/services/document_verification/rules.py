@@ -12,6 +12,7 @@ from datetime import date
 from app.models.document import MRZFields
 from app.models.verification import Finding, Outcome
 from app.services.document_verification.countries import is_valid_code
+from app.services.ocr.mrz import doc_type_valid
 
 MAX_PLAUSIBLE_AGE = 120
 # Passports are valid for at most 10 years; allow a little slack.
@@ -47,7 +48,13 @@ def check_document(mrz: MRZFields, *, today: date, policy: Policy) -> list[Findi
 
     # --- Document type and issuer ---
     doc_letter = mrz.document_type[:1]
-    if doc_letter not in policy.accepted_document_types:
+    if not doc_type_valid(mrz.format, mrz.document_type):
+        # Not a code this MRZ format can have (e.g. "O" read for "P" on a
+        # low-resolution scan). The code has no check digit, so this is an OCR
+        # misread, not evidence of a wrong document: don't reject on it.
+        add("document_type_unreadable", Outcome.review,
+            f"Document type '{mrz.document_type}' is not valid for a {mrz.format} document; likely misread")
+    elif doc_letter not in policy.accepted_document_types:
         add("document_type_not_accepted", Outcome.rejected,
             f"Document type '{mrz.document_type}' is not accepted")
 

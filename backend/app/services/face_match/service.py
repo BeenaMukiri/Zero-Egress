@@ -11,6 +11,7 @@ from app.models.face import FaceBox, FaceMatchResult, FaceMatchStatus
 from app.models.verification import Finding, Outcome
 from app.services.document_verification.quality import Severity, assess_quality
 from app.services.face_match.engine import DetectedFace, FaceDetector, FaceEmbedder
+from app.services.ocr.service import ROTATIONS, rotate
 from app.services.verdict import decide, sort_findings
 
 # OpenCV's published cosine threshold for SFace (measured on the LFW benchmark):
@@ -28,6 +29,10 @@ class FaceMatchPolicy:
     review_threshold: float = SFACE_COSINE_THRESHOLD
     # Faces smaller than this (pixels) are too small to compare reliably.
     min_face_size: int = 60
+    # In the selfie, another face only counts as a second person if it is at
+    # least this fraction of the main face's size. Smaller faces are photos,
+    # e.g. on an ID card the applicant is holding up (a common KYC pose).
+    other_person_min_ratio: float = 0.3
 
 
 class FaceMatchService:
@@ -57,9 +62,11 @@ class FaceMatchService:
                 Outcome.retake if issue.severity == Severity.retake else Outcome.info,
                 f"Selfie: {issue.message}")
 
-        # ID: many cards also print a small "ghost" copy of the portrait, so
-        # use the largest face rather than requiring exactly one.
-        id_faces = self.detector.detect(id_image)
+        # ID: scans and photos often arrive sideways, and a sideways face gives
+        # a useless embedding (similarity ~0 for the same person). Use the
+        # orientation where the detector is most confident. Many cards also
+        # print a small "ghost" copy of the portrait, so use the largest face.
+        id_image, id_faces, id_rotation = self._detect_best_rotation(id_image)
         id_face = id_faces[0] if id_faces else None
         if id_face is None:
             add("id_face_not_found", Outcome.retake, "No face found on the ID document photo")
@@ -67,14 +74,17 @@ class FaceMatchService:
             add("id_face_too_small", Outcome.retake,
                 f"Face on the ID is too small ({id_face.size}px); photograph the document closer")
 
-        # Selfie: exactly one person.
-        selfie_faces = self.detector.detect(selfie)
-        selfie_face = selfie_faces[0] if len(selfie_faces) == 1 else None
+        # Selfie: exactly one person. Phones store selfies upright, so other
+        # orientations are only tried if no face is found.
+        selfie, selfie_faces, selfie_rotation = self._detect_upright_first(selfie)
+        people = [f for f in selfie_faces
+                  if f.size >= p.other_person_min_ratio * selfie_faces[0].size] if selfie_faces else []
+        selfie_face = people[0] if len(people) == 1 else None
         if not selfie_faces:
             add("selfie_face_not_found", Outcome.retake, "No face found in the selfie")
-        elif len(selfie_faces) > 1:
+        elif len(people) > 1:
             add("selfie_multiple_faces", Outcome.retake,
-                f"{len(selfie_faces)} faces in the selfie; only the applicant should be in frame")
+                f"{len(people)} people in the selfie; only the applicant should be in frame")
         elif selfie_face is not None and selfie_face.size < p.min_face_size:
             add("selfie_face_too_small", Outcome.retake, "Face in the selfie is too small; move closer")
 
@@ -106,8 +116,27 @@ class FaceMatchService:
             review_threshold=p.review_threshold,
             id_face=_box(id_face),
             selfie_face=_box(selfie_faces[0] if selfie_faces else None),
+            id_rotation=id_rotation,
+            selfie_rotation=selfie_rotation,
             reasons=reasons,
         )
+
+    def _detect_best_rotation(self, image: np.ndarray) -> tuple[np.ndarray, list[DetectedFace], int]:
+        best: tuple[np.ndarray, list[DetectedFace], int] = (image, [], 0)
+        for rotation in ROTATIONS:
+            rotated = rotate(image, rotation)
+            faces = self.detector.detect(rotated)
+            if faces and (not best[1] or faces[0].score > best[1][0].score):
+                best = (rotated, faces, rotation)
+        return best
+
+    def _detect_upright_first(self, image: np.ndarray) -> tuple[np.ndarray, list[DetectedFace], int]:
+        for rotation in ROTATIONS:
+            rotated = rotate(image, rotation)
+            faces = self.detector.detect(rotated)
+            if faces:
+                return rotated, faces, rotation
+        return image, [], 0
 
 
 def _box(face: DetectedFace | None) -> FaceBox | None:

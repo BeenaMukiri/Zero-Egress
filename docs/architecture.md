@@ -43,6 +43,21 @@ Build order: **OCR → document verification → face match → liveness.** Get 
 
 Status: OCR (MRZ), document verification and face match are built. `POST /verify/document` checks the document, `POST /verify/face` compares faces, `POST /verify/kyc` does both and returns the most severe decision. Liveness is next.
 
+### Lessons from the first real passport
+
+Tested on a real Indian passport scan (sideways PDF) and a real selfie. Each problem below was invisible on generated images:
+
+| Found | Fix |
+|---|---|
+| Scan was 90° sideways: MRZ not found; face similarity 0.003 for the same person (0.58 upright) | OCR tries upright first, then other rotations (Tesseract OSD's guess first). Face match picks the ID orientation where the detector is most confident |
+| A repair inserted `<` before the document number and the checks passed by coincidence | `<` is only inserted next to existing fillers |
+| Each engine read different fields right | Fields are merged from different readings, each with its own check digit |
+| Merging took a wrong number from a noisy reading (1-in-10 check digit coincidence). **The composite check gives no extra protection for a passport number**: it uses the same weights | A field from a reading with other failed checks needs a second reading to agree. Unchecked fields use majority vote |
+| `P<` read as `C<` or `PC`; `O` on a low-resolution scan | Type letter must be valid for the format; an impossible letter means `review`, not `rejected` |
+| Selfie holding a PAN card: its 30 px photo counted as a second person | A face under 30% of the main face's size is a photo, not a person |
+
+Results on that scan, including degraded copies: correct `approved` at all four rotations, with blur σ=1, at 50% scale (now `review` for the type letter) and at JPEG quality 15. `retake` (never wrong data) with blur σ≥2 or at 35% scale. Typical time is 3–6 s per KYC request, mostly Tesseract.
+
 ### Face match
 
 YuNet finds the face on the ID (largest face, since many cards also print a small "ghost" portrait) and in the selfie (exactly one face required). SFace turns each into a 128-number embedding; cosine similarity decides:

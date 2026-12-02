@@ -165,3 +165,99 @@ def test_birth_year_century():
 
 def test_clean_line():
     assert clean_line(" p<uto  eriksson« ") == "P<UTOERIKSSON<<"
+
+
+# --- Fixes from testing on a real passport scan (made-up data, same patterns) ---
+
+from app.services.ocr.mrz import _line_variants, combine_readings  # noqa: E402
+from tests.helpers import make_td3  # noqa: E402
+
+REAL_LIKE = make_td3(surname="SAMPLE", given_names="ANNA MARIA", document_number="X1234567",
+                     issuer="IND", nationality="IND", date_of_birth=date(1990, 6, 1),
+                     expiry=date(2031, 2, 21), optional="12C3456789012")
+
+
+def test_filler_only_inserted_next_to_existing_fillers():
+    # The real scan's eng reading lost a character at the start of the line,
+    # and inserting "<" before the document number made the checks pass by
+    # coincidence. A document number never starts with "<".
+    line = "1234567<5IND"  # short line, no "<" at the start
+    for variant, edits in _line_variants(line, len(line) + 1):
+        if edits:
+            i = variant.index("<")
+            assert i > 0, f"inserted at the start: {variant}"
+
+
+def test_fields_combined_from_different_engines():
+    # As on the real scan: the MRZ model read the number right twice (two image
+    # versions) but misread C as 0 in the optional data; eng read the optional
+    # data right twice but got the number wrong. Each field is confirmed by two
+    # readings, so the merge can trust it.
+    l1, l2 = REAL_LIKE.splitlines()
+    a1 = parse_mrz(l1 + "\n" + l2.replace("12C3456789012", "1203456789012"), today=TODAY)
+    a2 = parse_mrz(l1 + "\n" + l2.replace("12C3456789012", "1203456789012"), today=TODAY)
+    b1 = parse_mrz(l1 + "\n" + l2.replace("X1234567", "X1234561"), today=TODAY)
+    b2 = parse_mrz(l1 + "\n" + l2.replace("X1234567", "X1234569"), today=TODAY)
+    assert not a1.valid and not b1.valid and not b2.valid
+    merged = combine_readings([a1, a2, b1, b2], today=TODAY)
+    assert merged.valid, merged.checks
+    assert merged.document_number == "X1234567"
+    assert merged.optional_data == "12C3456789012"
+
+
+def test_uncorroborated_field_from_noisy_reading_not_used():
+    # Real blurred scan: one noisy reading's document number passed its check
+    # digit by coincidence (1 in 10) while its other fields failed. With no
+    # other reading agreeing, it must not be used: better "retake" than a
+    # wrong passport number.
+    l1, l2 = REAL_LIKE.splitlines()
+    # Digit 2 +1 (weight 3) and digit 3 +7 (weight 1) add 10: same check digit.
+    wrong_number = "X2934567"
+    assert compute_check_digit(wrong_number + "<") == compute_check_digit("X1234567<")
+    noisy = parse_mrz(l1 + "\n" + l2.replace("X1234567", wrong_number)
+                      .replace("12C3456789012", "1203456789012").replace("9006016", "9006019"),
+                      today=TODAY)
+    other = parse_mrz(l1 + "\n" + l2.replace("X1234567", "X1834567"), today=TODAY)
+    assert noisy.checks["document_number"] and not noisy.valid
+    assert not other.checks["document_number"]
+    merged = combine_readings([noisy, other], today=TODAY)
+    assert merged.document_number != wrong_number
+    assert not merged.valid
+
+
+def test_combine_prefers_unrepaired_field():
+    short_number = make_td3(document_number="X12345", issuer="IND", nationality="IND")  # "X12345<<<"
+    l1, l2 = short_number.splitlines()
+    clean = parse_mrz(short_number, today=TODAY)
+    repaired = parse_mrz(l1 + "\n" + l2.replace("<<<", "<<", 1), today=TODAY)  # dropped filler
+    assert repaired.repairs == 1 and repaired.valid
+    merged = combine_readings([repaired, clean], today=TODAY)
+    assert merged.repairs == 0
+
+
+def test_combine_single_reading_unchanged():
+    m = parse_mrz(REAL_LIKE, today=TODAY)
+    assert combine_readings([m], today=TODAY) is m
+
+
+def test_repairs_count_only_characters_used_in_merged_result():
+    # Real scan: eng's line needed a "<" inserted near the document number to
+    # realign the rest; its optional data was then read correctly. The merged
+    # result took the number from the other engine, so no invented character
+    # remained and the passport shouldn't go to review for "repairs".
+    doc = make_td3(document_number="X12345", issuer="IND", nationality="IND", optional="12C3456789012")
+    l1, l2 = doc.splitlines()
+    a = parse_mrz(l1 + "\n" + l2.replace("12C3456789012", "1203456789012"), today=TODAY)
+    b = parse_mrz(l1 + "\n" + l2.replace("X12345<<<", "X12345<<", 1), today=TODAY)
+    assert a.repairs == 0 and not a.checks["optional_data"]
+    assert b.repairs == 1 and b.checks["optional_data"]
+    assert all(col < 10 for _, col in b.repaired_positions)  # repair was in the number field
+    merged = combine_readings([a, b], today=TODAY)
+    assert merged.valid and merged.repairs == 0
+
+
+def test_repair_inside_used_field_is_still_counted():
+    doc = make_td3(document_number="X12345", issuer="IND", nationality="IND")
+    l1, l2 = doc.splitlines()
+    only = parse_mrz(l1 + "\n" + l2.replace("X12345<<<", "X12345<<", 1), today=TODAY)
+    assert combine_readings([only], today=TODAY).repairs == 1

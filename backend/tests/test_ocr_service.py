@@ -8,6 +8,7 @@ from app.models.document import OCRStatus
 from app.services.ocr.engine import OCREngineUnavailable, OCRText, TesseractEngine
 from app.services.ocr.preprocess import InvalidImageError
 from app.services.ocr.service import OCRService
+from tests.helpers import make_td3
 from tests.test_mrz import TD3
 
 TODAY = date(2026, 12, 1)
@@ -113,7 +114,7 @@ def test_data_from_engine_that_passes_checks_names_from_first_engine():
     assert result.mrz.document_number == "L898902C3"  # from eng: passes its check
     assert result.mrz.surname == "ERIKSSON"  # from the mrz model: no stray K
     assert result.mrz.given_names == "ANNA MARIA"
-    assert result.ocr_engine == "eng"
+    assert result.ocr_engine == "eng+mrz"  # fields from eng, names from the mrz model
 
 
 def test_second_engine_not_run_after_clean_valid_reading():
@@ -136,3 +137,75 @@ def test_tesseract_engine_missing_model_file(tmp_path):
     engine = TesseractEngine(lang="mrz", tessdata_dir=tmp_path)
     with pytest.raises(OCREngineUnavailable, match="Model file not found"):
         engine.read_text(np.zeros((100, 100), dtype=np.uint8))
+
+
+# --- Fixes from testing on a real passport scan ---
+
+def test_passport_type_misread_corrected_from_other_engine():
+    # The MRZ model read "P<IND..." as "C<IND...". C is an ID-card code and
+    # can't start a passport-format (TD3) MRZ; the other engine read P.
+    good = make_td3(issuer="IND", nationality="IND")
+    l1, l2 = good.splitlines()
+    mrz_model = FakeEngine("C" + l1[1:] + "\n" + l2.replace("L898902C3", "L898902C4"))
+    eng = FakeEngine("PC" + l1[2:] + "\n" + l2)  # eng also reads the "<" after P as C
+    mrz_model.name, eng.name = "mrz", "eng"
+    result = OCRService(mrz_model, eng).extract_document(png_bytes(), today=TODAY)
+    assert result.mrz.document_type == "P"
+
+
+class RotationEngine:
+    """Reads the MRZ only from the very wide bottom strip that an upright
+    landscape page produces (width > 2.5 x height); never from a sideways page."""
+
+    name = "rotation-fake"
+
+    def __init__(self, text):
+        self.text, self.shapes = text, []
+
+    @staticmethod
+    def upright(shape) -> bool:
+        return shape[1] > 2.5 * shape[0]
+
+    def read_text(self, image, *, char_whitelist=None):
+        self.shapes.append(image.shape)
+        return OCRText(text=self.text if self.upright(image.shape) else "", confidence=0.9)
+
+
+class FixedOrientation:
+    def __init__(self, rotation):
+        self.rotation = rotation
+
+    def detect_rotation(self, image):
+        return self.rotation
+
+
+def test_sideways_document_is_turned_upright():
+    # The real passport scan was 90 degrees sideways: no MRZ found until rotated.
+    sideways = png_bytes(width=400, height=600)  # portrait: text runs vertically
+    engine = RotationEngine(make_td3(issuer="IND", nationality="IND"))
+    result = OCRService(engine).extract_document(sideways, today=TODAY)
+    assert result.status == OCRStatus.ok
+    assert result.rotation in (90, 270)
+
+
+def test_upright_tried_first_then_orientation_hint():
+    engine = RotationEngine(make_td3(issuer="IND", nationality="IND"))
+    result = OCRService(engine, orientation=FixedOrientation(270)).extract_document(
+        png_bytes(width=400, height=600), today=TODAY)
+    assert result.rotation == 270
+    # Upright (2 image candidates) failed, then the hinted 270 read on its first candidate:
+    # 90 and 180 were never tried.
+    assert len(engine.shapes) == 3
+
+
+def test_upright_document_skips_orientation_detection():
+    class CountingOrientation(FixedOrientation):
+        calls = 0
+
+        def detect_rotation(self, image):
+            CountingOrientation.calls += 1
+            return 90
+
+    OCRService(FakeEngine(make_td3(issuer="IND", nationality="IND")),
+               orientation=CountingOrientation(90)).extract_document(png_bytes(), today=TODAY)
+    assert CountingOrientation.calls == 0

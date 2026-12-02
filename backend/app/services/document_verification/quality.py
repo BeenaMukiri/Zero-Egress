@@ -16,7 +16,9 @@ import numpy as np
 _NORMALISED_WIDTH = 1000  # blur score depends on scale, so measure at a fixed width
 
 # Variance of the Laplacian at 1000 px wide. On generated images OCR still
-# worked at 16 and failed at 6.
+# worked at 16 and failed at 6. On a real passport scan: original 382, OCR
+# worked at 129 (blur sigma 1) and failed at 27 (sigma 2), where the failed
+# check digits already lead to "retake". Re-tune with more real photos.
 BLUR_RETAKE_BELOW = 8.0
 BLUR_WARN_BELOW = 40.0
 # Fraction of near-white (>= 250) pixels: reflections from a laminate or flash.

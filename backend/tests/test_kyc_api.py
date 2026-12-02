@@ -11,7 +11,7 @@ from app.services.face_match.engine import YuNetDetector
 from app.services.face_match.service import FaceMatchService
 from app.services.ocr.service import OCRService
 from tests.helpers import document_png, make_td3
-from tests.test_face_match import FakeDetector, FakeEmbedder, face
+from tests.test_face_match import ID_SIZE, SELFIE_SIZE, FakeDetector, FakeEmbedder, face
 from tests.test_ocr_service import FakeEngine
 
 VALID_PASSPORT = make_td3(issuer="IND", nationality="IND")
@@ -42,8 +42,16 @@ def post(client, path: str, *, id_image=None, selfie=None):
     return client.post(path, files=files)
 
 
+def id_png():
+    return document_png(*ID_SIZE)
+
+
+def selfie_png():
+    return document_png(*SELFIE_SIZE)
+
+
 def kyc(client, **kwargs):
-    return post(client, "/verify/kyc", id_image=document_png(), selfie=document_png(), **kwargs)
+    return post(client, "/verify/kyc", id_image=id_png(), selfie=selfie_png(), **kwargs)
 
 
 def test_valid_document_and_matching_face_approved(client):
@@ -80,7 +88,7 @@ def test_reasons_from_both_checks_are_merged(client):
 
 def test_face_endpoint(client):
     setup(VALID_PASSPORT, similarity=0.8)
-    response = post(client, "/verify/face", id_image=document_png(), selfie=document_png())
+    response = post(client, "/verify/face", id_image=id_png(), selfie=selfie_png())
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "match"
@@ -90,13 +98,13 @@ def test_face_endpoint(client):
 
 def test_selfie_is_required(client):
     setup(VALID_PASSPORT)
-    assert post(client, "/verify/kyc", id_image=document_png()).status_code == 422
+    assert post(client, "/verify/kyc", id_image=id_png()).status_code == 422
 
 
 def test_bad_selfie_type_named_in_error(client):
     setup(VALID_PASSPORT)
     response = client.post("/verify/kyc", files={
-        "id_image": ("id.png", document_png(), "image/png"),
+        "id_image": ("id.png", id_png(), "image/png"),
         "selfie": ("selfie.gif", b"GIF89a", "image/gif"),
     })
     assert response.status_code == 415

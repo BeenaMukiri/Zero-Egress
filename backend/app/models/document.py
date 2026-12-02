@@ -41,4 +41,5 @@ class DocumentOCRResult(BaseModel):
     expired: bool | None = None
     ocr_engine: str
     ocr_confidence: float | None = Field(default=None, ge=0, le=1)
+    rotation: int = Field(default=0, description="Degrees clockwise the image was turned to read it")
     warnings: list[str] = Field(default_factory=list)

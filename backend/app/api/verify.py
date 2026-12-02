@@ -18,7 +18,7 @@ from app.services.face_match.engine import FaceModelUnavailable, SFaceEmbedder, 
 from app.services.face_match.service import FaceMatchPolicy, FaceMatchService
 from app.services.kyc import KYCService
 from app.services.ocr import preprocess
-from app.services.ocr.engine import OCREngineUnavailable, TesseractEngine
+from app.services.ocr.engine import OCREngineUnavailable, TesseractEngine, TesseractOrientation
 from app.services.ocr.preprocess import InvalidImageError
 from app.services.ocr.service import OCRService
 
@@ -39,8 +39,10 @@ def get_ocr_service() -> OCRService:
         # MRZ-trained model first: it reads "<" fillers and names far better.
         # If its model file is missing it's skipped and eng is used alone.
         TesseractEngine(settings.tesseract_cmd, lang="mrz", tessdata_dir=settings.tessdata_dir),
-        # General English model as a second opinion; the check digits pick the winner.
+        # General English model as a second opinion; check digits pick each field.
         TesseractEngine(settings.tesseract_cmd, lang="eng"),
+        # Scans and photos often arrive sideways: guess which way to try first.
+        orientation=TesseractOrientation(settings.tesseract_cmd),
     )
 
 

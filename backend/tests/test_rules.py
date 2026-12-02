@@ -105,3 +105,17 @@ def test_country_codes():
     assert not is_valid_code("UTO")
     assert is_valid_code("UTO", allow_specimen=True)
     assert not is_valid_code("ABC")
+
+
+def test_impossible_document_type_is_review_not_reject():
+    # Real scan at 50% resolution: every engine read the passport's "P" as "O".
+    found = codes(fields(document_type="O"))
+    assert found == {"document_type_unreadable": Outcome.review}
+
+
+def test_id_card_code_on_passport_format_is_review():
+    assert codes(fields(format="TD3", document_type="I"))["document_type_unreadable"] == Outcome.review
+
+
+def test_real_visa_still_rejected():
+    assert codes(fields(document_type="V"))["document_type_not_accepted"] == Outcome.rejected
