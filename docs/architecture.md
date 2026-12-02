@@ -41,7 +41,7 @@ Each stage is its own module under `backend/app/services/` with a small interfac
 
 Build order: **OCR → document verification → face match → liveness.** Get one stage working end to end before starting the next.
 
-Status: OCR (MRZ), document verification and face match are built. `POST /verify/document` checks the document, `POST /verify/face` compares faces, `POST /verify/kyc` does both and returns the most severe decision. Liveness is next.
+Status: all four stages are built. `POST /verify/document` checks the document, `POST /verify/face` compares faces, `POST /liveness/challenge` + `POST /liveness/verify` check liveness, and `POST /verify/kyc` does everything and returns the most severe decision.
 
 ### Lessons from the first real passport
 
@@ -71,6 +71,26 @@ YuNet finds the face on the ID (largest face, since many cards also print a smal
 0.363 is OpenCV's published SFace threshold, measured on the LFW benchmark of web photos. ID-vs-selfie pairs are harder (small printed photos, taken years earlier), so **both thresholds must be calibrated on real pairs** before production use. Face match alone does not prove the selfie is a live person: that's the liveness stage.
 
 **Biometric data:** face images and embeddings are processed in memory only and are not logged or stored. Storing them needs an explicit retention and consent decision (section 6).
+
+### Liveness
+
+Challenge-response, using the face models already in place (no extra model):
+
+1. `POST /liveness/challenge` returns a random, single-use challenge that expires in 2 minutes: look straight → both head turns in random order → look straight.
+2. The client captures one photo per step and sends them with the challenge id to `POST /verify/kyc` (or `POST /liveness/verify`).
+3. Each frame must show one person, in the requested pose, and the same person as the selfie.
+
+**Why a photo can't pass:** the head turn is measured as the nose's offset from the midpoint between the eyes, divided by the eye distance. A real head is 3-D, so turning it moves the nose sideways (typically 0.25–0.5 for ~30°). A flat photo tilted in front of the camera keeps the nose near the centre. With the real selfie, a simulated printed copy tilted ±20–50° measured 0.007–0.084, against a required **0.20**. Sending one photo for every step measured 0.011 throughout and fails too.
+
+| Outcome | When |
+|---|---|
+| `rejected` | Challenge reused (replay), or a different person in any frame or compared with the selfie |
+| `retake` | Pose not as requested (also what a photo attack produces), no face or several people, poor quality, wrong number of frames, unknown or expired challenge |
+| `approved` | Every step passed |
+
+A full KYC check without liveness is at best `review` (`KYC_REQUIRE_LIVENESS`, default on). Front cameras that mirror images send `mirrored=true`.
+
+**Not yet verified:** the 0.20 turn threshold is a textbook estimate; no real head-turn photos have been tested yet. **Not stopped by this design:** swapping between several photos taken at different angles, a pre-recorded video that happens to follow the random order, realistic masks, real-time deepfakes. A passive anti-spoofing model (screen and print texture detection) would be the next layer. Challenges are held in memory, so the server must run as a single process until a shared local store is added.
 
 ### Document decision
 

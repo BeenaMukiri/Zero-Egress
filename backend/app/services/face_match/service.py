@@ -20,6 +20,15 @@ from app.services.verdict import decide, sort_findings
 SFACE_COSINE_THRESHOLD = 0.363
 
 
+@dataclass
+class Applicant:
+    image: np.ndarray  # turned upright if needed
+    face: DetectedFace | None  # the applicant's face, if usable
+    largest: DetectedFace | None  # largest face found, usable or not
+    rotation: int
+    findings: list[Finding]
+
+
 @dataclass(frozen=True)
 class FaceMatchPolicy:
     # Similarity at or above this: match. Higher than OpenCV's threshold to keep
@@ -55,13 +64,6 @@ class FaceMatchService:
         def add(code: str, outcome: Outcome, message: str) -> None:
             reasons.append(Finding(code=code, outcome=outcome, message=message))
 
-        # Selfie quality: a blurry or dark selfie gives unreliable embeddings.
-        gray_selfie = selfie if selfie.ndim == 2 else cv2.cvtColor(selfie, cv2.COLOR_BGR2GRAY)
-        for issue in assess_quality(gray_selfie).issues:
-            add(f"selfie_{issue.code}",
-                Outcome.retake if issue.severity == Severity.retake else Outcome.info,
-                f"Selfie: {issue.message}")
-
         # ID: scans and photos often arrive sideways, and a sideways face gives
         # a useless embedding (similarity ~0 for the same person). Use the
         # orientation where the detector is most confident. Many cards also
@@ -74,19 +76,9 @@ class FaceMatchService:
             add("id_face_too_small", Outcome.retake,
                 f"Face on the ID is too small ({id_face.size}px); photograph the document closer")
 
-        # Selfie: exactly one person. Phones store selfies upright, so other
-        # orientations are only tried if no face is found.
-        selfie, selfie_faces, selfie_rotation = self._detect_upright_first(selfie)
-        people = [f for f in selfie_faces
-                  if f.size >= p.other_person_min_ratio * selfie_faces[0].size] if selfie_faces else []
-        selfie_face = people[0] if len(people) == 1 else None
-        if not selfie_faces:
-            add("selfie_face_not_found", Outcome.retake, "No face found in the selfie")
-        elif len(people) > 1:
-            add("selfie_multiple_faces", Outcome.retake,
-                f"{len(people)} people in the selfie; only the applicant should be in frame")
-        elif selfie_face is not None and selfie_face.size < p.min_face_size:
-            add("selfie_face_too_small", Outcome.retake, "Face in the selfie is too small; move closer")
+        applicant = self.find_applicant(selfie, label="selfie")
+        reasons.extend(applicant.findings)
+        selfie, selfie_face = applicant.image, applicant.face
 
         usable = (id_face is not None and selfie_face is not None
                   and not any(r.outcome == Outcome.retake for r in reasons))
@@ -115,11 +107,47 @@ class FaceMatchService:
             match_threshold=p.match_threshold,
             review_threshold=p.review_threshold,
             id_face=_box(id_face),
-            selfie_face=_box(selfie_faces[0] if selfie_faces else None),
+            selfie_face=_box(applicant.largest),
             id_rotation=id_rotation,
-            selfie_rotation=selfie_rotation,
+            selfie_rotation=applicant.rotation,
             reasons=reasons,
         )
+
+    def find_applicant(self, image: np.ndarray, *, label: str) -> "Applicant":
+        """Find the one person in a selfie-style image (selfie or liveness frame).
+
+        Checks image quality, that there is exactly one person (a small face,
+        e.g. on an ID card held up, is a photo, not a person) and face size.
+        Finding codes are prefixed with ``label`` (e.g. "selfie_face_not_found").
+        """
+        p = self.policy
+        findings: list[Finding] = []
+
+        def add(code: str, outcome: Outcome, message: str) -> None:
+            findings.append(Finding(code=f"{label}_{code}", outcome=outcome, message=message))
+
+        name = label.replace("_", " ").capitalize()
+        gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        for issue in assess_quality(gray).issues:  # blurry or dark -> unreliable embedding
+            add(issue.code, Outcome.retake if issue.severity == Severity.retake else Outcome.info,
+                f"{name}: {issue.message}")
+
+        # Phones store selfies upright, so other orientations are only tried if no face is found.
+        image, faces, rotation = self._detect_upright_first(image)
+        people = [f for f in faces if f.size >= p.other_person_min_ratio * faces[0].size] if faces else []
+        face = people[0] if len(people) == 1 else None
+        if not faces:
+            add("face_not_found", Outcome.retake, f"{name}: no face found")
+        elif len(people) > 1:
+            add("multiple_faces", Outcome.retake,
+                f"{name}: {len(people)} people in frame; only the applicant should be visible")
+        elif face is not None and face.size < p.min_face_size:
+            add("face_too_small", Outcome.retake, f"{name}: face is too small; move closer")
+            face = None
+        if any(f.outcome == Outcome.retake for f in findings):
+            face = None
+        return Applicant(image=image, face=face, largest=faces[0] if faces else None,
+                         rotation=rotation, findings=findings)
 
     def _detect_best_rotation(self, image: np.ndarray) -> tuple[np.ndarray, list[DetectedFace], int]:
         best: tuple[np.ndarray, list[DetectedFace], int] = (image, [], 0)

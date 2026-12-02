@@ -6,7 +6,7 @@ from collections.abc import Callable
 from functools import lru_cache
 from typing import TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
@@ -16,7 +16,9 @@ from app.services.document_verification.rules import Policy
 from app.services.document_verification.service import DocumentVerificationService
 from app.services.face_match.engine import FaceModelUnavailable, SFaceEmbedder, YuNetDetector
 from app.services.face_match.service import FaceMatchPolicy, FaceMatchService
-from app.services.kyc import KYCService
+from app.services.kyc import KYCService, LivenessInput
+from app.services.liveness.challenge import ChallengeStore
+from app.services.liveness.service import LivenessService
 from app.services.ocr import preprocess
 from app.services.ocr.engine import OCREngineUnavailable, TesseractEngine, TesseractOrientation
 from app.services.ocr.preprocess import InvalidImageError
@@ -65,18 +67,32 @@ def get_verification_service(
     return DocumentVerificationService(ocr, policy)
 
 
+@lru_cache
+def get_challenge_store() -> ChallengeStore:
+    # One store per process: challenges live in memory (see challenge.py).
+    return ChallengeStore(ttl_seconds=get_settings().liveness_challenge_ttl)
+
+
+def get_liveness_service(
+    faces: FaceMatchService = Depends(get_face_match_service),
+    challenges: ChallengeStore = Depends(get_challenge_store),
+) -> LivenessService:
+    return LivenessService(faces, challenges)
+
+
 def get_kyc_service(
     documents: DocumentVerificationService = Depends(get_verification_service),
     faces: FaceMatchService = Depends(get_face_match_service),
+    liveness: LivenessService = Depends(get_liveness_service),
 ) -> KYCService:
-    return KYCService(documents, faces)
+    return KYCService(documents, faces, liveness, require_liveness=get_settings().require_liveness)
 
 
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
 
-async def _read_image(file: UploadFile, field: str) -> bytes:
+async def read_image(file: UploadFile, field: str) -> bytes:
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                             f"{field}: upload a JPEG, PNG, WebP, BMP or TIFF image")
@@ -88,7 +104,7 @@ async def _read_image(file: UploadFile, field: str) -> bytes:
     return data
 
 
-async def _run(fn: Callable[..., T], *args: object) -> T:
+async def run_checked(fn: Callable[..., T], *args: object) -> T:
     """Run CPU-bound work off the event loop and map failures to HTTP errors."""
     try:
         return await run_in_threadpool(fn, *args)
@@ -114,8 +130,8 @@ async def verify_document(
     Returns a decision (approved / review / retake / rejected), the reasons
     for it, image quality measurements and the data read from the MRZ.
     """
-    data = await _read_image(file, "file")
-    return await _run(service.verify, data)
+    data = await read_image(file, "file")
+    return await run_checked(service.verify, data)
 
 
 @router.post("/face", response_model=FaceMatchResult)
@@ -125,26 +141,42 @@ async def verify_face(
     service: FaceMatchService = Depends(get_face_match_service),
 ) -> FaceMatchResult:
     """Compare the face on an ID document with a selfie."""
-    id_bytes = await _read_image(id_image, "id_image")
-    selfie_bytes = await _read_image(selfie, "selfie")
+    id_bytes = await read_image(id_image, "id_image")
+    selfie_bytes = await read_image(selfie, "selfie")
 
     def compare() -> FaceMatchResult:
         return service.compare(preprocess.decode_image(id_bytes, color=True),
                                preprocess.decode_image(selfie_bytes, color=True))
 
-    return await _run(compare)
+    return await run_checked(compare)
 
 
 @router.post("/kyc", response_model=KYCResult)
 async def verify_kyc(
     id_image: UploadFile,
     selfie: UploadFile,
+    challenge_id: str | None = Form(default=None),
+    liveness_frames: list[UploadFile] | None = File(default=None),
+    mirrored: bool = Form(default=False),
     service: KYCService = Depends(get_kyc_service),
 ) -> KYCResult:
-    """Full check: verify the ID document and match the selfie against it.
+    """Full check: verify the ID document, match the selfie against it and,
+    with ``challenge_id`` + ``liveness_frames`` (from POST /liveness/challenge),
+    check that the selfie comes from a live person.
 
-    The overall decision is the most severe of the two.
+    The overall decision is the most severe finding across all checks.
     """
-    id_bytes = await _read_image(id_image, "id_image")
-    selfie_bytes = await _read_image(selfie, "selfie")
-    return await _run(service.verify, id_bytes, selfie_bytes)
+    id_bytes = await read_image(id_image, "id_image")
+    selfie_bytes = await read_image(selfie, "selfie")
+    liveness = None
+    if challenge_id is not None or liveness_frames:
+        if not challenge_id or not liveness_frames:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "Send both challenge_id and liveness_frames, or neither")
+        frames = [await read_image(f, f"liveness_frames[{i}]") for i, f in enumerate(liveness_frames)]
+        liveness = LivenessInput(challenge_id, frames, mirrored)
+
+    def run() -> KYCResult:
+        return service.verify(id_bytes, selfie_bytes, liveness=liveness)
+
+    return await run_checked(run)

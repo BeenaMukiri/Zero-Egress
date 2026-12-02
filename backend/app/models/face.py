@@ -6,6 +6,7 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from app.models.liveness import LivenessResult
 from app.models.verification import Decision, DocumentVerificationResult, Finding
 
 
@@ -44,3 +45,4 @@ class KYCResult(BaseModel):
     reasons: list[Finding] = Field(description="All findings from both checks, most severe first")
     document: DocumentVerificationResult
     face: FaceMatchResult
+    liveness: LivenessResult | None = Field(default=None, description="Present when liveness frames were sent")

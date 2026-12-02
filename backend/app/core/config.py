@@ -38,6 +38,9 @@ class Settings:
     # Cosine similarity: >= match -> match, < review -> no match, between -> review.
     face_match_threshold: float = 0.45
     face_review_threshold: float = 0.363
+    # Liveness: a full KYC check without it ends in "review" at best.
+    require_liveness: bool = True
+    liveness_challenge_ttl: float = 120.0  # seconds
 
 
 def get_settings() -> Settings:
@@ -51,4 +54,6 @@ def get_settings() -> Settings:
         face_model_dir=Path(os.getenv("FACE_MODEL_DIR") or DEFAULT_FACE_MODEL_DIR),
         face_match_threshold=float(os.getenv("FACE_MATCH_THRESHOLD", "0.45")),
         face_review_threshold=float(os.getenv("FACE_REVIEW_THRESHOLD", "0.363")),
+        require_liveness=_env_bool("KYC_REQUIRE_LIVENESS", True),
+        liveness_challenge_ttl=float(os.getenv("LIVENESS_CHALLENGE_TTL", "120")),
     )

@@ -42,12 +42,18 @@ The MRZ model is tried first, with Tesseract's `eng` model as a second opinion; 
 |---|---|---|
 | `POST /verify/document` | `file`: ID image | Document decision, reasons, image quality, MRZ data |
 | `POST /verify/face` | `id_image`, `selfie` | Face match status and similarity |
-| `POST /verify/kyc` | `id_image`, `selfie` | Both, plus one overall decision (the most severe) |
+| `POST /liveness/challenge` | – | A random sequence of head poses to capture (single use, 2 minutes) |
+| `POST /liveness/verify` | `challenge_id`, `frames` (one per step), optional `selfie` | Whether a live person followed the challenge |
+| `POST /verify/kyc` | `id_image`, `selfie`, plus `challenge_id` and `liveness_frames` | **Full check**: document, face match and liveness, with one overall decision (the most severe) |
 
-Every decision is one of `approved`, `review`, `retake` or `rejected`; see [docs/architecture.md](docs/architecture.md).
+Every decision is one of `approved`, `review`, `retake` or `rejected`; see [docs/architecture.md](docs/architecture.md). Without liveness frames, `/verify/kyc` is at best `review`.
 
 ```powershell
-curl.exe -F "id_image=@passport.jpg;type=image/jpeg" -F "selfie=@selfie.jpg;type=image/jpeg" http://127.0.0.1:8000/verify/kyc
+curl.exe -X POST http://127.0.0.1:8000/liveness/challenge
+```
+
+```powershell
+curl.exe -F "id_image=@passport.jpg" -F "selfie=@selfie.jpg" -F "challenge_id=<id from above>" -F "liveness_frames=@step1.jpg" -F "liveness_frames=@step2.jpg" -F "liveness_frames=@step3.jpg" -F "liveness_frames=@step4.jpg" http://127.0.0.1:8000/verify/kyc
 ```
 
 ## Project structure

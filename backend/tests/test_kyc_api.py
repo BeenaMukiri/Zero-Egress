@@ -54,12 +54,22 @@ def kyc(client, **kwargs):
     return post(client, "/verify/kyc", id_image=id_png(), selfie=selfie_png(), **kwargs)
 
 
-def test_valid_document_and_matching_face_approved(client):
+def test_without_liveness_at_best_review(client):
+    # Face match alone can be fooled by a photo of the applicant.
+    setup(VALID_PASSPORT, similarity=0.8)
+    body = kyc(client).json()
+    assert body["decision"] == "review"
+    assert body["document"]["decision"] == "approved"
+    assert body["face"]["status"] == "match"
+    assert [r["code"] for r in body["reasons"]] == ["liveness_not_performed"]
+    assert body["liveness"] is None
+
+
+def test_liveness_requirement_can_be_turned_off(client, monkeypatch):
+    monkeypatch.setenv("KYC_REQUIRE_LIVENESS", "false")
     setup(VALID_PASSPORT, similarity=0.8)
     body = kyc(client).json()
     assert body["decision"] == "approved"
-    assert body["document"]["decision"] == "approved"
-    assert body["face"]["status"] == "match"
     assert body["reasons"] == []
 
 
