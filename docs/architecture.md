@@ -15,7 +15,9 @@ Verify a customer's identity (KYC) from an ID document and a selfie, with **no c
 | No runtime model downloads | Model weights are placed in `ml/models/` ahead of time; libraries are configured for offline mode |
 | No PII in logs | Logs record verification IDs and outcomes, never document images or extracted fields |
 
-Two layers on purpose: the in-process guard catches mistakes early (in tests), the network policy catches anything the guard misses.
+Two layers on purpose: the in-process guard catches mistakes early (in tests), the network policy catches anything the guard misses. The firewall layer is in `infra/network-policies/` (Windows Firewall script, a check script that proves the block without contacting the internet, and a Linux nftables equivalent). It is installed by an administrator, not by the app. Known gap: on Windows, DNS lookups go through a system service the firewall rule doesn't cover (see that folder's README).
+
+The capture page adds a third layer in the browser: a Content-Security-Policy that lets the page load from and send to this server only.
 
 ## 3. Verification pipeline
 
