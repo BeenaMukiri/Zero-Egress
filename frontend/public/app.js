@@ -296,6 +296,9 @@ function showResult(kyc) {
   $("stamp-date").textContent = new Date().toISOString().slice(0, 10);
   $("result-title").textContent = d.title;
   $("result-summary").textContent = d.summary;
+  // Lets a decision on screen be matched to its audit log entry.
+  $("reference").hidden = !kyc.check_id;
+  $("check-id").textContent = kyc.check_id || "";
   // Restart the stamp animation for a second check in the same session.
   stamp.style.animation = "none";
   void stamp.offsetWidth;

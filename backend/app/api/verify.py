@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import uuid
 from functools import lru_cache
 from typing import TypeVar
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 
+from pydantic import BaseModel
+
+from app.core.audit import AuditLog
 from app.core.config import get_settings
 from app.models.face import FaceMatchResult, KYCResult
 from app.models.verification import DocumentVerificationResult
+from app.services import audit_summary
 from app.services.document_verification.rules import Policy
 from app.services.document_verification.service import DocumentVerificationService
 from app.services.face_match.engine import FaceModelUnavailable, SFaceEmbedder, YuNetDetector
@@ -104,6 +109,33 @@ async def read_image(file: UploadFile, field: str) -> bytes:
     return data
 
 
+@lru_cache
+def get_audit_log() -> AuditLog | None:
+    settings = get_settings()
+    return AuditLog(settings.audit_log_path) if settings.audit_log_enabled else None
+
+
+R = TypeVar("R", bound=BaseModel)
+
+
+async def audited(event: str, audit: AuditLog | None, fn: Callable[[], R],
+                  summarize: Callable[[R], dict]) -> R:
+    """Run a check, record it in the audit log (without personal data) and
+    return the result with its ``check_id``. Failed checks are recorded too."""
+    check_id = uuid.uuid4().hex
+    try:
+        result = await run_checked(fn)
+    except HTTPException as exc:
+        if audit is not None:
+            await run_in_threadpool(audit.record, event, check_id,
+                                    {"outcome": "error", "http_status": exc.status_code,
+                                     "error": type(exc.__cause__).__name__ if exc.__cause__ else "HTTPException"})
+        raise
+    if audit is not None:
+        await run_in_threadpool(audit.record, event, check_id, summarize(result))
+    return result.model_copy(update={"check_id": check_id})
+
+
 async def run_checked(fn: Callable[..., T], *args: object) -> T:
     """Run CPU-bound work off the event loop and map failures to HTTP errors."""
     try:
@@ -124,6 +156,7 @@ async def run_checked(fn: Callable[..., T], *args: object) -> T:
 async def verify_document(
     file: UploadFile,
     service: DocumentVerificationService = Depends(get_verification_service),
+    audit: AuditLog | None = Depends(get_audit_log),
 ) -> DocumentVerificationResult:
     """Check an uploaded passport or ID card image.
 
@@ -131,7 +164,7 @@ async def verify_document(
     for it, image quality measurements and the data read from the MRZ.
     """
     data = await read_image(file, "file")
-    return await run_checked(service.verify, data)
+    return await audited("document", audit, lambda: service.verify(data), audit_summary.document)
 
 
 @router.post("/face", response_model=FaceMatchResult)
@@ -139,6 +172,7 @@ async def verify_face(
     id_image: UploadFile,
     selfie: UploadFile,
     service: FaceMatchService = Depends(get_face_match_service),
+    audit: AuditLog | None = Depends(get_audit_log),
 ) -> FaceMatchResult:
     """Compare the face on an ID document with a selfie."""
     id_bytes = await read_image(id_image, "id_image")
@@ -148,7 +182,7 @@ async def verify_face(
         return service.compare(preprocess.decode_image(id_bytes, color=True),
                                preprocess.decode_image(selfie_bytes, color=True))
 
-    return await run_checked(compare)
+    return await audited("face", audit, compare, audit_summary.face)
 
 
 @router.post("/kyc", response_model=KYCResult)
@@ -159,6 +193,7 @@ async def verify_kyc(
     liveness_frames: list[UploadFile] | None = File(default=None),
     mirrored: bool = Form(default=False),
     service: KYCService = Depends(get_kyc_service),
+    audit: AuditLog | None = Depends(get_audit_log),
 ) -> KYCResult:
     """Full check: verify the ID document, match the selfie against it and,
     with ``challenge_id`` + ``liveness_frames`` (from POST /liveness/challenge),
@@ -179,4 +214,4 @@ async def verify_kyc(
     def run() -> KYCResult:
         return service.verify(id_bytes, selfie_bytes, liveness=liveness)
 
-    return await run_checked(run)
+    return await audited("kyc", audit, run, audit_summary.kyc)

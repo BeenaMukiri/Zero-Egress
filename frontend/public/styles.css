@@ -353,3 +353,6 @@ button:disabled { opacity: 0.5; cursor: progress; }
 @media (prefers-reduced-motion: reduce) {
   .stamp, .working-bar { animation: none; }
 }
+
+.reference { margin-top: 0.75rem; font-size: 0.85rem; color: var(--ink-soft); }
+.reference span { font-family: var(--ocr); letter-spacing: 0.02em; word-break: break-all; }

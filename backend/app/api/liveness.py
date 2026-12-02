@@ -6,7 +6,9 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
-from app.api.verify import get_challenge_store, get_liveness_service, read_image, run_checked
+from app.api.verify import audited, get_audit_log, get_challenge_store, get_liveness_service, read_image
+from app.core.audit import AuditLog
+from app.services import audit_summary
 from app.models.liveness import LivenessChallenge, LivenessResult
 from app.services.liveness.challenge import ChallengeStore
 from app.services.liveness.service import INSTRUCTIONS, LivenessService
@@ -37,6 +39,7 @@ async def verify_liveness(
     selfie: UploadFile | None = File(default=None, description="Optional: prove this selfie's person is live"),
     mirrored: bool = Form(default=False, description="Frames are mirror images (front-camera preview)"),
     service: LivenessService = Depends(get_liveness_service),
+    audit: AuditLog | None = Depends(get_audit_log),
 ) -> LivenessResult:
     """Check the photos against the challenge. Usually called via POST /verify/kyc instead."""
     frame_bytes = [await read_image(f, f"frames[{i}]") for i, f in enumerate(frames)]
@@ -47,4 +50,4 @@ async def verify_liveness(
         reference = preprocess.decode_image(selfie_bytes, color=True) if selfie_bytes else None
         return service.verify(challenge_id, images, reference=reference, mirrored=mirrored)
 
-    return await run_checked(run)
+    return await audited("liveness", audit, run, audit_summary.liveness)

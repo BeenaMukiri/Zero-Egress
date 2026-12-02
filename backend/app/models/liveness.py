@@ -28,6 +28,7 @@ class LivenessStepResult(BaseModel):
 
 
 class LivenessResult(BaseModel):
+    check_id: str | None = Field(default=None, description="Reference to this check in the audit log")
     decision: Decision
     reasons: list[Finding]
     steps: list[LivenessStepResult]

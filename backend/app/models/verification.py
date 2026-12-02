@@ -40,6 +40,7 @@ class QualityMetrics(BaseModel):
 
 
 class DocumentVerificationResult(BaseModel):
+    check_id: str | None = Field(default=None, description="Reference to this check in the audit log")
     decision: Decision
     reasons: list[Finding] = Field(description="Every finding, most severe first")
     quality: QualityMetrics

@@ -128,6 +128,15 @@ Quality thresholds (blur, glare) were calibrated on generated images and need re
 - **Storage:** SQLite or PostgreSQL on the same host, with application-level encryption (AES-GCM) for PII fields
 - **Frontend:** [DECIDE] plain web app vs mobile app
 
+## Audit log
+
+Every check (`/verify/document`, `/verify/face`, `/verify/kyc`, `/liveness/verify`) adds one line to `logs/audit.jsonl`, including failed checks. Each API response carries the same `check_id`, which the capture page shows as "Reference".
+
+- **Recorded:** time, check type, decision, reason codes, which check digits passed, repairs, rotation, image quality, face similarity, liveness poses.
+- **Never recorded:** images, names, document numbers, dates of birth or expiry, nationality or issuing country, face embeddings, reason messages (they can contain personal values). Fields are copied one by one from an allow-list (`app/services/audit_summary.py`); a test runs a full check with distinctive made-up personal data and searches the log for it.
+- **Tamper evidence:** each entry stores the SHA-256 of its content and of the previous entry. `python scripts/verify_audit_log.py` reports the first edited, removed, inserted or reordered line. Rewriting the whole file and recomputing every hash isn't detected that way, so keep a copy of the printed latest hash elsewhere and check it later with `--anchor`.
+- Single server process only (one writer). `AUDIT_LOG_ENABLED=false` turns it off; `AUDIT_LOG_PATH` moves it.
+
 ## 6. Data handling
 
 - Images are processed in memory where possible and are not written to disk unencrypted.

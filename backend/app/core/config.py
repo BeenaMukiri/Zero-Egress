@@ -10,6 +10,7 @@ from pathlib import Path
 _MODELS_DIR = Path(__file__).resolve().parents[3] / "ml" / "models"
 DEFAULT_TESSDATA_DIR = _MODELS_DIR / "tessdata"
 DEFAULT_FACE_MODEL_DIR = _MODELS_DIR / "face"
+DEFAULT_AUDIT_LOG = Path(__file__).resolve().parents[3] / "logs" / "audit.jsonl"
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -41,6 +42,9 @@ class Settings:
     # Liveness: a full KYC check without it ends in "review" at best.
     require_liveness: bool = True
     liveness_challenge_ttl: float = 120.0  # seconds
+    # Tamper-evident record of every check, without personal data. See app/core/audit.py.
+    audit_log_enabled: bool = True
+    audit_log_path: Path = DEFAULT_AUDIT_LOG
 
 
 def get_settings() -> Settings:
@@ -56,4 +60,6 @@ def get_settings() -> Settings:
         face_review_threshold=float(os.getenv("FACE_REVIEW_THRESHOLD", "0.363")),
         require_liveness=_env_bool("KYC_REQUIRE_LIVENESS", True),
         liveness_challenge_ttl=float(os.getenv("LIVENESS_CHALLENGE_TTL", "120")),
+        audit_log_enabled=_env_bool("AUDIT_LOG_ENABLED", True),
+        audit_log_path=Path(os.getenv("AUDIT_LOG_PATH") or DEFAULT_AUDIT_LOG),
     )

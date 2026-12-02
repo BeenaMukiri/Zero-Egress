@@ -26,6 +26,7 @@ class FaceBox(BaseModel):
 
 
 class FaceMatchResult(BaseModel):
+    check_id: str | None = Field(default=None, description="Reference to this check in the audit log")
     decision: Decision
     status: FaceMatchStatus
     similarity: float | None = Field(
@@ -41,6 +42,7 @@ class FaceMatchResult(BaseModel):
 
 
 class KYCResult(BaseModel):
+    check_id: str | None = Field(default=None, description="Reference to this check in the audit log")
     decision: Decision = Field(description="Most severe of the document and face decisions")
     reasons: list[Finding] = Field(description="All findings from both checks, most severe first")
     document: DocumentVerificationResult
