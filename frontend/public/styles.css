@@ -46,6 +46,19 @@ p { margin: 0; }
 
 [hidden] { display: none !important; }
 
+/* -------------------------------------------------------------- demo banner */
+.demo-banner {
+  background: #fdf3dc;
+  border-bottom: 1px solid #e3c98a;
+  color: #4d3600;
+}
+.demo-banner p {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 0.7rem 1.5rem;
+  font-size: 0.95rem;
+}
+
 /* ---------------------------------------------------------------- masthead */
 /* The one decorative surface: a guilloche-style security pattern, as printed
    behind passport data pages. */

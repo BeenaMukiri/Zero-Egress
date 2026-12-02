@@ -1,0 +1,9 @@
+# Keep the build context to what the image needs. Never send personal data,
+# logs or local model copies (the image downloads and verifies its own).
+*
+!backend/requirements.txt
+!backend/app/
+!frontend/public/
+!scripts/fetch_models.py
+**/__pycache__
+**/*.pyc

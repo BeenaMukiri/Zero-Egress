@@ -22,7 +22,7 @@ SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; "
         "media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; "
-        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "base-uri 'none'; form-action 'self'; frame-ancestors {frame_ancestors}"
     ),
     "Permissions-Policy": "camera=(self), microphone=(), geolocation=(), payment=()",
     "Referrer-Policy": "no-referrer",
@@ -46,10 +46,15 @@ def create_app() -> FastAPI:
         redoc_url=None,
     )
 
+    headers = dict(SECURITY_HEADERS)
+    headers["Content-Security-Policy"] = headers["Content-Security-Policy"].format(
+        frame_ancestors=settings.frame_ancestors
+    )
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
-        for name, value in SECURITY_HEADERS.items():
+        for name, value in headers.items():
             response.headers.setdefault(name, value)
         return response
 

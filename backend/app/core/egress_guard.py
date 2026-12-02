@@ -78,9 +78,24 @@ def _guarded_sendto(self: socket.socket, data, *args):  # type: ignore[no-untype
     return _original_sendto(self, data, *args)
 
 
+def is_wildcard_host(host: str | bytes | None) -> bool:
+    """Return True for the "all interfaces" bind addresses (0.0.0.0, ::)."""
+    if isinstance(host, bytes):
+        host = host.decode("ascii", errors="replace")
+    if not isinstance(host, str):
+        return False
+    try:
+        return ipaddress.ip_address(host.strip().strip("[]")).is_unspecified
+    except ValueError:
+        return False
+
+
 def _guarded_getaddrinfo(host, *args, **kwargs):  # type: ignore[no-untyped-def]
     # host=None means a local/passive lookup (e.g. binding a server socket).
-    if host is not None and not is_loopback_host(host):
+    # 0.0.0.0 / :: are literal bind addresses (a server listening on every
+    # interface, as in a container): resolving them sends nothing anywhere.
+    # Connecting to them is still blocked by _check.
+    if host is not None and not is_loopback_host(host) and not is_wildcard_host(host):
         raise EgressBlockedError(f"Zero-egress: blocked DNS lookup for {host!r}")
     return _original_getaddrinfo(host, *args, **kwargs)
 

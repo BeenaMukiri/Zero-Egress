@@ -8,7 +8,7 @@ client = TestClient(app)
 def test_health_reports_guard_active():
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "egress_guard": True}
+    assert response.json() == {"status": "ok", "egress_guard": True, "demo": False}
 
 
 def test_cdn_docs_pages_disabled():

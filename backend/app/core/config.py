@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +46,11 @@ class Settings:
     # Tamper-evident record of every check, without personal data. See app/core/audit.py.
     audit_log_enabled: bool = True
     audit_log_path: Path = DEFAULT_AUDIT_LOG
+    # Public demo deployment: the page warns visitors not to use a real ID.
+    demo_mode: bool = False
+    # CSP frame-ancestors: who may show the page in a frame. "'none'" = nobody.
+    # A hosted demo page that embeds the app needs its origin here.
+    frame_ancestors: str = "'none'"
 
 
 def get_settings() -> Settings:
@@ -62,4 +68,24 @@ def get_settings() -> Settings:
         liveness_challenge_ttl=float(os.getenv("LIVENESS_CHALLENGE_TTL", "120")),
         audit_log_enabled=_env_bool("AUDIT_LOG_ENABLED", True),
         audit_log_path=Path(os.getenv("AUDIT_LOG_PATH") or DEFAULT_AUDIT_LOG),
+        demo_mode=_env_bool("KYC_DEMO_MODE", False),
+        frame_ancestors=_frame_ancestors(os.getenv("FRAME_ANCESTORS")),
     )
+
+
+def _frame_ancestors(value: str | None) -> str:
+    """Validate FRAME_ANCESTORS: "'none'", "'self'" or https:// origins only.
+
+    It goes straight into a response header, so anything else is refused.
+    """
+    if not value or not value.strip():
+        return "'none'"
+    sources = value.split()
+    for source in sources:
+        if source in ("'none'", "'self'"):
+            continue
+        if not re.fullmatch(r"https://(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+", source, re.I):
+            raise ValueError(f"FRAME_ANCESTORS: not an https origin: {source!r}")
+    if "'none'" in sources and len(sources) > 1:
+        raise ValueError("FRAME_ANCESTORS: 'none' can't be combined with other sources")
+    return " ".join(sources)

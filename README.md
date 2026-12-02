@@ -26,6 +26,27 @@ Then open **http://127.0.0.1:8000/** for the capture page: photograph the ID, ta
 
 The app blocks its own outbound network access at startup (`app/core/egress_guard.py`), and every test runs with that guard on. The page is sent with a Content-Security-Policy that stops the browser from loading or sending anything to any other address.
 
+## Run with Docker
+
+The image installs Tesseract and downloads and checks the models while it builds, so nothing else needs to be installed:
+
+```powershell
+docker build -t zero-egress .
+docker run --rm -p 7860:7860 zero-egress
+```
+
+Then open **http://localhost:7860/**. The image is set up as a public demo: the page warns visitors not to use a real ID, and ICAO specimen passports are accepted. To turn that off, add `-e KYC_DEMO_MODE=0 -e KYC_ALLOW_SPECIMEN=0`. Internet is used only during the build; the running app blocks its own outbound traffic as usual.
+
+### Deploy as a public demo (Hugging Face Spaces)
+
+Free hosting with HTTPS, which browsers require before they allow the camera:
+
+```bash
+HF_TOKEN=hf_xxx bash scripts/deploy_space.sh
+```
+
+`HF_TOKEN` is a Hugging Face access token with write permission. The script creates the Space if needed and publishes the current commit. Hugging Face builds the Dockerfile and serves the app at `https://<user>-zero-egress.hf.space`.
+
 ### OCR engine
 
 `POST /verify/document` reads the MRZ (the `<<<` lines) from a passport or ID card image. It uses the local **Tesseract** binary, which `pip` does not install:

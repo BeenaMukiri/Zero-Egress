@@ -404,12 +404,25 @@ function showError(message) {
 
 function hideError() { els.error.hidden = true; }
 
+// Hosted demo: the server isn't the visitor's own computer, so say so, and
+// warn against using a real ID.
+function showDemoNotice() {
+  $("demo-banner").hidden = false;
+  $("lede").textContent = "Your ID and photos are checked on this server, which has no internet access of its own. Nothing is sent to any outside service.";
+  $("footer-note").replaceChildren(
+    "Photos are sent only to this demo’s server (",
+    Object.assign(document.createElement("span"), { textContent: location.origin }),
+    "). Nothing is stored after the check.",
+  );
+}
+
 async function checkEgress() {
   const box = $("egress-status");
   const text = $("egress-text");
   try {
     const res = await fetch("/health");
     const body = await res.json();
+    if (body.demo) showDemoNotice();
     box.dataset.state = body.egress_guard ? "on" : "off";
     text.textContent = body.egress_guard
       ? "Internet block on: the server can’t send anything out"

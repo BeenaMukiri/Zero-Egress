@@ -8,10 +8,14 @@
   <script src="app.js" defer></script>
 </head>
 <body>
+  <aside class="demo-banner" id="demo-banner" hidden>
+    <p><strong>Public demo.</strong> Please don’t use your real passport or ID card. Use a sample (specimen) passport image instead. Photos are checked in memory and thrown away; nothing is stored.</p>
+  </aside>
+
   <header class="masthead">
     <div class="masthead-inner">
       <h1>Verify your identity</h1>
-      <p class="lede">Your ID and photos are checked on this computer and never leave it.</p>
+      <p class="lede" id="lede">Your ID and photos are checked on this computer and never leave it.</p>
       <p class="egress" id="egress-status" data-state="checking">
         <span class="egress-dot" aria-hidden="true"></span>
         <span id="egress-text">Checking that the internet block is on…</span>
@@ -93,7 +97,7 @@
   </main>
 
   <footer class="footer">
-    <p>Photos are sent only to this computer’s own server (<span id="origin"></span>). Nothing is stored after the check.</p>
+    <p id="footer-note">Photos are sent only to this computer’s own server (<span id="origin"></span>). Nothing is stored after the check.</p>
   </footer>
 </body>
 </html>

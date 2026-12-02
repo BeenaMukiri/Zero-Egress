@@ -66,3 +66,17 @@ def test_loopback_connection_allowed():
         with socket.create_connection(("127.0.0.1", port), timeout=1):
             conn, _ = server.accept()
             conn.close()
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "[::]", b"0.0.0.0"])
+def test_wildcard_bind_lookup_allowed(host):
+    # A server listening on every interface (as in a container) resolves these.
+    assert socket.getaddrinfo(host, 8000, type=socket.SOCK_STREAM)
+
+
+def test_connect_to_wildcard_address_still_blocked():
+    # On Linux, connecting to 0.0.0.0 reaches the host itself; it isn't a
+    # loopback address, so the guard refuses it like any other.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        with pytest.raises(EgressBlockedError):
+            s.connect(("0.0.0.0", 80))
